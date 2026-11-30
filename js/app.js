@@ -71,7 +71,7 @@ window.DL = (function () {
 
   // ---------- security type classification (localStorage) ----------
   // type พื้นฐาน (security type) — รวมกองทุนลดหย่อนภาษี (RMF/SSF/Thai ESG/LTF) ที่มีเงื่อนไข sellable
-  const SEC_TYPES_BASE = ['ETF', 'Open-End Fund', 'US Stock', 'REIT', 'Bond/Fixed Income', 'Gold', 'Crypto', 'Other'];
+  const SEC_TYPES_BASE = ['ETF', 'Open-End Fund', 'Closed-End Fund', 'US Stock', 'Thai Stock', 'Warrant', 'REIT', 'Bond/Fixed Income', 'Gold', 'Crypto', 'Other'];
   // รวม type ทั้งหมด: base + type ที่มีใน fund rules (label) — dedupe คงลำดับ
   function allTypes() {
     const ruleLabels = Object.keys(loadFundRules()).map(k => (loadFundRules()[k] && loadFundRules()[k].label) || k);
@@ -94,6 +94,9 @@ window.DL = (function () {
     'B-LTF':'LTF','VALUE-D LTF':'LTF','KTLF-L':'LTF','KSET50LTF':'LTF',
     'IN-RMF':'RMF','B-INNOTECHRMF':'RMF',
     'K-ESGSI-ThaiESG':'Thai ESG',
+    'SCB':'Thai Stock','TTB':'Thai Stock','KTB':'Thai Stock','TISCO':'Thai Stock','STGT':'Thai Stock','SIRI':'Thai Stock','QH':'Thai Stock','CPI':'Thai Stock','OR':'Thai Stock','RATCH':'Thai Stock','EGCO':'Thai Stock','BDMS':'Thai Stock','BTS':'Thai Stock','EA':'Thai Stock',
+    'BTS-W6':'Warrant','BTS-W7':'Warrant','BTS-W8':'Warrant','TTB-W1':'Warrant',
+    'VAYU1':'Closed-End Fund',
   };
   const TYPE_KEY = 'dimelog_sec_types';
   function loadTypes() {

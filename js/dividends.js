@@ -36,7 +36,9 @@ DL.register('dividends', function (payload) {
     const ccy = (d.ccy || 'USD').toString().toUpperCase() === 'THB' ? 'THB' : 'USD';
     const gRaw = pick(d, 'gross', 'gross_usd'), wRaw = pick(d, 'wht', 'wht_usd'), fRaw = pick(d, 'fee', 'fee_usd');
     const g = +gRaw || 0;
-    const w = (wRaw == null || wRaw === '') ? null : (+wRaw || 0);
+    // THB (หุ้น/กองทุนไทย) ไม่ได้ใส่ WHT มา → ใช้ 10% อัตโนมัติ · ใส่ 0 เองได้ถ้ายกเว้นภาษี
+    let w = (wRaw == null || wRaw === '') ? null : (+wRaw || 0);
+    if (w == null && ccy === 'THB') w = +((+gRaw || 0) * 0.10).toFixed(2);
     const f = (fRaw == null || fRaw === '') ? null : (+fRaw || 0);
     const net = +(g - (w || 0) - (f || 0)).toFixed(4);
     return {
@@ -169,7 +171,7 @@ DL.register('dividends', function (payload) {
       kpiEl.parentNode.insertBefore(card, kpiEl.nextSibling);
     }
     const fcl = clsEl ? clsEl.value : '', ft = typeEl ? typeEl.value : '', fs = secEl.value;
-    const src = ROWS.filter(r => r.security !== '(TAF Fee)' && (!fcl || secClass(r.security) === fcl) && (!ft || (DL.typeOf(r.security) || '') === ft) && (!fs || r.security === fs));
+    const src = current();   // same filters as the table (search, class, type, security, currency, year)
     const M = {};  // year -> [12]
     src.forEach(r => { const y = (r.pay_date || '').slice(0, 4), m = +(r.pay_date || '').slice(5, 7) - 1; if (!y || m < 0) return;
       (M[y] = M[y] || Array(12).fill(0))[m] += (r.ccy === 'THB' ? r.net : (toThb(r.net, r) || 0)); });
@@ -290,6 +292,18 @@ DL.register('dividends', function (payload) {
           if (m) return `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
           return s.slice(0, 10);
         };
+        // Bualuang "right_benefit" export → map to template columns (Thai BE dates, @ rate Baht)
+        if (rows.length && 'Cash Dividend Before WHT (THB)' in rows[0]) {
+          const TM = { 'ม.ค.':1,'ก.พ.':2,'มี.ค.':3,'เม.ย.':4,'พ.ค.':5,'มิ.ย.':6,'ก.ค.':7,'ส.ค.':8,'ก.ย.':9,'ต.ค.':10,'พ.ย.':11,'ธ.ค.':12 };
+          const th = s => { const m = String(s || '').trim().split(/\s+/); if (m.length < 3 || !TM[m[1]]) return ''; let y = +m[2]; if (y > 2400) y -= 543; return `${y}-${String(TM[m[1]]).padStart(2,'0')}-${m[0].padStart(2,'0')}`; };
+          rows = rows.filter(r => r.Symbol && r.Symbol !== 'Grand Total' && +r['Cash Dividend Before WHT (THB)']).map(r => {
+            const rate = parseFloat(String(r.Detail || '').replace(/[^\d.]/g, '')) || null;
+            const units = String(r.Unit || '').replace(/,/g, '');
+            return { security: String(r.Symbol).trim(), pay_date: th(r['Pay Date']), ccy: 'THB', gross: +(+r['Cash Dividend Before WHT (THB)']).toFixed(2),
+              wht: '', fee: '', per_share: rate, record_date: th(r['Close Date']), effective_date: '',
+              note: `XD ${th(r['X-Date'])} · ${units} หุ้น · Bualuang right_benefit` };
+          });
+        }
         rows = rows.map(r => ({ ...r, pay_date: toIso(r.pay_date) })).filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r.pay_date));
         if (!rows.length) throw new Error('ไม่พบแถวข้อมูลที่ถูกต้อง (ต้องมีคอลัมน์ pay_date ที่เป็นวันที่)');
         const cleaned = rows.map(r => {
