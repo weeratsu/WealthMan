@@ -1,12 +1,31 @@
 /* DimeLog — Dashboard panel */
 DL.register('dashboard', function (payload) {
   const C = DL.C, fmt = DL.fmt, money = DL.money, dmy = DL.dmy, isBuy = DL.isBuy, isSell = DL.isSell;
-  const trades = DL.allTrades();   // auto + manual
+  const allT = DL.allTrades();   // auto + manual
+  const SCOPE_KEY = 'dimelog_cum_mode';
+  const heldMode = (localStorage.getItem(SCOPE_KEY) || 'all') === 'held';
+  const _net = {};
+  allT.forEach(t => { const u = +t.units || 0; if (isBuy(t)) _net[t.security] = (_net[t.security] || 0) + u; else if (isSell(t)) _net[t.security] = (_net[t.security] || 0) - u; });
+  const trades = heldMode ? allT.filter(t => (_net[t.security] || 0) > 1e-6) : allT;
+  (function scopeSwitch() {
+    const k = document.getElementById('kpis'); if (!k) return;
+    let w = document.getElementById('dashScope');
+    if (!w) {
+      w = document.createElement('div'); w.id = 'dashScope'; w.style.cssText = 'display:flex;gap:6px;align-items:center;margin:0 0 10px;font-size:12px';
+      w.innerHTML = '<span style="color:var(--muted)">แสดง:</span><button data-v="all" class="btn">ทั้งหมด (รวมที่ขายแล้ว)</button><button data-v="held" class="btn">เฉพาะที่ถืออยู่</button>';
+      k.parentNode.insertBefore(w, k);
+    }
+    w.querySelectorAll('button').forEach(b => {
+      const on = (b.dataset.v === 'held') === heldMode;
+      b.style.cssText = 'height:30px;padding:0 12px;border-radius:15px;font-size:12px;cursor:pointer;border:1px solid var(--primary);' + (on ? 'background:var(--primary);color:#fff' : 'background:transparent;color:var(--primary)');
+      b.onclick = () => { localStorage.setItem(SCOPE_KEY, b.dataset.v); DL.refreshAll ? DL.refreshAll() : location.reload(); };
+    });
+  })();
 
   // KPIs
   const totalInvested = trades.filter(isBuy).reduce((a, t) => a + (t.total_thb || 0), 0);
   const totalSell = trades.filter(isSell).reduce((a, t) => a + (t.total_thb || 0), 0);
-  const totalFee = trades.reduce((a, t) => a + (t.fee_thb || 0), 0);
+  const totalFee = allT.reduce((a, t) => a + (t.fee_thb || 0), 0);
   const nSec = new Set(trades.map(t => t.security)).size;
   const dates = trades.map(t => t.iso_date).filter(Boolean).sort();
 
@@ -76,7 +95,7 @@ DL.register('dashboard', function (payload) {
   const _allThbVal = _priv ? '•••••' : (_hasAny ? (_plAllThb >= 0 ? '+' : '') + fmt(_plAllThb, 0) : '—');
   const _fxNote = _fxUsed != null ? 'ใช้เรท ≈ ' + fmt(_fxUsed, 2) + ' ฿/USD' : '';
   const kpis = [
-    { label: 'เงินลงทุนรวม', value: money(totalInvested, 0), unit: 'THB', note: 'รวมทุกตัวที่เคยซื้อ (รวมที่ขายหมดแล้ว)' },
+    { label: 'เงินลงทุนรวม', value: money(totalInvested, 0), unit: 'THB', note: heldMode ? 'เฉพาะที่ยังถืออยู่' : 'รวมทุกตัวที่เคยซื้อ (รวมที่ขายหมดแล้ว)' },
     { label: 'หลักทรัพย์', value: nSec, unit: 'ตัว', note: 'นับทุกตัวที่เคยซื้อ · Holdings นับเฉพาะที่ยังถือ' },
     { label: 'ค่าธรรมเนียมรวม', value: money(totalFee, 2), unit: 'THB' },
     { label: 'ปันผลรับสุทธิ', value: money(divNetUsd, 2) + '<span style="color:var(--muted);font-size:12px">' + _divThbSfx + '</span>', unit: 'USD', color: 'var(--success)' },
@@ -92,7 +111,7 @@ DL.register('dashboard', function (payload) {
 
   // Monthly invested
   const monthly = {};
-  trades.filter(isBuy).forEach(t => { if (t.iso_date) { const m = t.iso_date.slice(0, 7); monthly[m] = (monthly[m] || 0) + (t.total_thb || 0); } });
+  allT.filter(isBuy).forEach(t => { if (t.iso_date) { const m = t.iso_date.slice(0, 7); monthly[m] = (monthly[m] || 0) + (t.total_thb || 0); } });
   const months = Object.keys(monthly).sort();
   Highcharts.chart('chartMonthly', {
     chart: { type: 'column', backgroundColor: 'transparent', style: { fontFamily: C('--font') } },
@@ -124,8 +143,16 @@ DL.register('dashboard', function (payload) {
   });
 
   // Cumulative invested
+  const CUM_KEY = 'dimelog_cum_mode';
+  const cumEl = document.getElementById('chartCumulative');
+  const _old = document.getElementById('cumMode'); if (_old) _old.remove();
+  const cumSel = null;
+  function drawCum() {
+  const held = cumSel && cumSel.value === 'held';
+  const net = {};
+  trades.forEach(t => { const u = +t.units || 0; if (isBuy(t)) net[t.security] = (net[t.security] || 0) + u; else if (isSell(t)) net[t.security] = (net[t.security] || 0) - u; });
   const byDate = {};
-  trades.filter(isBuy).forEach(t => { if (t.iso_date) byDate[t.iso_date] = (byDate[t.iso_date] || 0) + (t.total_thb || 0); });
+  trades.filter(isBuy).filter(t => !held || (net[t.security] || 0) > 1e-6).forEach(t => { if (t.iso_date) byDate[t.iso_date] = (byDate[t.iso_date] || 0) + (t.total_thb || DL.usdToThb(t.total_usd || 0, t.iso_date) || 0); });
   let cum = 0; const cumData = Object.keys(byDate).sort().map(d => { cum += byDate[d]; return [Date.parse(d), Math.round(cum * 100) / 100]; });
   Highcharts.chart('chartCumulative', {
     chart: { type: 'area', backgroundColor: 'transparent', style: { fontFamily: C('--font') } },
@@ -137,6 +164,8 @@ DL.register('dashboard', function (payload) {
     series: [{ name: 'เงินลงทุนสะสม', data: cumData }],
     legend: { enabled: false }, credits: { enabled: false }
   });
+  }
+  drawCum();
 
   // Asset class pie
   const clsAgg = {};

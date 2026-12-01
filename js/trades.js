@@ -74,6 +74,7 @@ DL.register('trades', function (payload) {
     { id:'ftype', h:'Type',                get:t=>DL.typeOf(t.security)||'', kind:'text', tip:'ประเภทหลักทรัพย์ (ETF/US Stock/RMF/SSF/LTF…) — กำหนดที่ Classify · ตัวที่มีเงื่อนไขจะคิดวันขายได้ให้' },
     { id:'am',    h:'Asset Manager',     get:t=>DL.trxAmName(t),         kind:'text', tip:'ผู้จัดการสินทรัพย์/ที่มา — Dime, Hua Seng Heng ฯลฯ (อ้างด้วย id ภายใน แก้ชื่อได้ที่ Settings)' },
     { id:'type',  h:'ประเภท',            get:t=>t.type||'',              kind:'text', tip:'ประเภทรายการ — SUB=ซื้อกองทุน, RED=ขายกองทุน, SWI/SWO=สับเปลี่ยนเข้า/ออก, BUY=ซื้อ, SEL=ขาย' },
+    { id:'status', h:'สถานะ', get:t=>(t._manual && (!t.effective_date || t.units == null || t.units === '' || t.price == null || t.price === ''))?'⏳ รอราคา':'', kind:'text', tip:'รอราคา = ยังไม่มีวันมีผล/จำนวนหน่วย/ราคา (รอ NAV) — แก้รายการเมื่อได้ยืนยัน' },
     { id:'sec',   h:'หลักทรัพย์',        get:t=>t.security||'',          kind:'text', tip:'ชื่อหลักทรัพย์/กองทุน' },
     { id:'sellable', h:'ขายได้',          get:t=>isBuyish(t.type)?(t.sellable_date||''):'', kind:'date', tip:'วันที่ขายได้โดยไม่เสียสิทธิภาษี (RMF/SSF/Thai ESG/LTF) — แสดงเฉพาะรายการซื้อ (BUY/SUB)' },
     { id:'exch',  h:'ตลาด',              get:t=>t.exchange||'-',         kind:'text', tip:'ตลาดหลักทรัพย์ — กองทุนไทย/ทองเป็นผู้ให้บริการ' },
@@ -296,6 +297,21 @@ DL.register('trades', function (payload) {
   if ($('mfTxnDate')) $('mfTxnDate').onchange = recomputeSellable;
   if ($('mfEffDate')) $('mfEffDate').onchange = recomputeSellable;
   if ($('mfSec')) $('mfSec').oninput = recomputeSellable;
+  // auto-fill from latest trade of same security (only empty fields)
+  function autoFillFromSec() {
+    const sec = ($('mfSec').value || '').trim(); if (!sec) return;
+    const prev = DL.allTrades().filter(t => t.security === sec).sort((a,b) => String(b.iso_date||'').localeCompare(String(a.iso_date||'')))[0];
+    if (!prev) return;
+    const fill = (id, v) => { const el = $(id); if (el && !String(el.value||'').trim() && v != null && v !== '') { el.value = v; el.dispatchEvent(new Event('change')); } };
+    fill('mfClass', prev.asset_class); fill('mfAM', DL.trxAmId ? DL.trxAmId(prev) : prev.am_id);
+    fill('mfExch', prev.exchange && prev.exchange !== '-' ? prev.exchange : ''); fill('mfCcy', prev.ccy);
+    if (!$('mfType').value) fill('mfType', 'BUY');
+    recomputeSellable();
+  }
+  if ($('mfSec')) { $('mfSec').addEventListener('change', autoFillFromSec); $('mfSec').addEventListener('blur', autoFillFromSec); }
+  // txn date empty → use effective date (and vice versa)
+  if ($('mfEffDate')) $('mfEffDate').addEventListener('change', () => { if (!$('mfTxnDate').value) { $('mfTxnDate').value = $('mfEffDate').value; recomputeSellable(); } });
+  if ($('mfTxnDate')) $('mfTxnDate').addEventListener('change', () => { if ($('mfEffDate') && !$('mfEffDate').value) { $('mfEffDate').value = $('mfTxnDate').value; recomputeSellable(); } });
   if ($('mfAM')) $('mfAM').onchange = function () {
     if (this.value === '__new') { const n = (prompt('ชื่อ Asset Manager ใหม่:') || '').trim(); let id = ''; if (n) id = DL.amId(n, true, 'manual'); fillFormDropdowns(); this.value = id || ''; }
   };
@@ -349,6 +365,7 @@ DL.register('trades', function (payload) {
       sellable_date: $('mfSellable').value || '', order_no: $('mfOrder').value.trim() || DL.genMid(),
       txn_id: $('mfOrder').value.trim() || ('MAN-' + sec), note: $('mfNote').value.trim(),
     };
+    trx.status = (!trx.effective_date || trx.units == null || trx.price == null) ? 'pending' : '';
     if (EDIT_ID && EDIT_AUTO) {
       const ov = DL.loadAutoOv(); const keep = Object.assign({}, trx); delete keep._mid; delete keep.txn_id; delete keep.order_no;
       ov[EDIT_ID] = keep; DL.saveAutoOv(ov);
@@ -364,7 +381,7 @@ DL.register('trades', function (payload) {
     }
     ST.last = trx._mid; ST.scroll = true; ST.freeze = true;
     DL.addManual(trx); closeForm(); applyFilter(); DL.refreshAll && DL.refreshAll();
-    DL.toast('เพิ่มรายการแล้ว');
+    DL.toast(trx.status === 'pending' ? 'บันทึกแล้ว · ⏳ รอราคา (แก้เพิ่มเมื่อได้ NAV)' : 'เพิ่มรายการแล้ว');
   };
 
 

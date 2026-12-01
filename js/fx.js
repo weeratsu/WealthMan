@@ -104,7 +104,8 @@ DL.register('fx', function () {
   function afterChange() { /* no-op: ดู app.js show() leaving-fx branch */ }
 
   document.getElementById('btnFxAdd').addEventListener('click', () => {
-    const d = document.getElementById('fxDate').value;
+    const _t = new Date(); const _today = `${_t.getFullYear()}-${String(_t.getMonth()+1).padStart(2,'0')}-${String(_t.getDate()).padStart(2,'0')}`;
+    const d = document.getElementById('fxDate').value || _today;
     const v = parseFloat(document.getElementById('fxVal').value);
     if (!d) { DL.toast('Please select a date first'); return; }
     if (!(v > 0)) { DL.toast('Enter a valid rate'); return; }
