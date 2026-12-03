@@ -47,7 +47,7 @@ DL.register('dashboard', function (payload) {
     if (t.ccy) a.ccy = t.ccy;
     const native = (t.ccy === 'USD') ? (t.total_usd || 0) : (t.total_thb || 0);
     if (BUYt[t.type]) { a.units += (t.units || 0); a.inv_native += native; }
-    else if (SELLt[t.type]) { a.units -= (t.units || 0); a.inv_native -= native; }
+    else if (SELLt[t.type]) { const _u = t.units || 0, _r = a.units > 1e-9 ? Math.min(1, _u / a.units) : 1; a.inv_native -= a.inv_native * _r; a.units -= _u; }
   });
   let plUsd = 0, plThb = 0, mktUsd = 0, mktThb = 0;
   const plBySym = [];
@@ -85,9 +85,10 @@ DL.register('dashboard', function (payload) {
   let _plUsdThb = '';
   if ((plUsd || mktUsd) && !_priv) { if (_plUsdInThb != null) _plUsdThb = ` (≈${_plUsdInThb < 0 ? '-' : ''}฿${fmt(Math.abs(_plUsdInThb), 0)})`; }
   else if ((plUsd || mktUsd) && _priv) _plUsdThb = ' (≈฿•••)';
-  const plStr = (plUsd || mktUsd ? (plUsd >= 0 ? '+' : '') + money(plUsd, 2) + ' USD' + _plUsdThb : '') +
-                (plUsd && plThb ? ' · ' : '') +
-                (plThb ? (plThb >= 0 ? '+' : '') + money(plThb, 0) + ' THB' : '') || '—';
+  const _pc = v => v > 0 ? 'var(--success)' : (v < 0 ? 'var(--error,#d33)' : 'inherit');
+  const plStr = ((plUsd || mktUsd ? `<span style="color:${_pc(plUsd)}">` + (plUsd >= 0 ? '+' : '') + money(plUsd, 2) + ' USD' + _plUsdThb + '</span>' : '') +
+                (plUsd && plThb ? '<br>' : '') +
+                (plThb ? `<span style="color:${_pc(plThb)}">` + (plThb >= 0 ? '+' : '') + money(plThb, 0) + ' THB</span>' : '')) || '—';
   const plColor = (plUsd || 0) + (plThb || 0) > 0 ? 'var(--success)' : ((plUsd || 0) + (plThb || 0) < 0 ? 'var(--error,#d33)' : '');
   // รวมเป็นบาททั้งหมด = กำไร THB + กำไร USD แปลงบาท
   const _plAllThb = (plThb || 0) + (_plUsdInThb != null ? _plUsdInThb : 0);
@@ -99,11 +100,51 @@ DL.register('dashboard', function (payload) {
     { label: 'หลักทรัพย์', value: nSec, unit: 'ตัว', note: 'นับทุกตัวที่เคยซื้อ · Holdings นับเฉพาะที่ยังถือ' },
     { label: 'ค่าธรรมเนียมรวม', value: money(totalFee, 2), unit: 'THB' },
     { label: 'ปันผลรับสุทธิ', value: money(divNetUsd, 2) + '<span style="color:var(--muted);font-size:12px">' + _divThbSfx + '</span>', unit: 'USD', color: 'var(--success)' },
-    { label: 'กำไร/ขาดทุน (ที่ใส่ราคา)', value: plStr, unit: '', color: plColor, note: _fxNote },
-    { label: 'กำไร/ขาดทุน รวมเป็นบาท', value: _allThbVal, unit: 'THB', color: plColor, note: _fxNote },
+    { label: 'กำไร/ขาดทุน (แยกสกุลเงิน)', value: plStr, unit: '', note: 'หุ้น US (USD) · หุ้นไทย/กองทุน/ทอง (THB)' },
+    { label: 'กำไร/ขาดทุน รวมเป็นบาท', value: _allThbVal, unit: 'THB', color: _pc(_plAllThb), note: _fxNote },
   ];
   document.getElementById('kpis').innerHTML = kpis.map(k =>
     `<div class="kpi"><div class="label">${k.label}</div><div class="value"${k.color ? ` style="color:${k.color}"` : ''}>${k.value}${k.unit ? ` <span class="unit">${k.unit}</span>` : ''}</div>${k.note ? `<div class="kpi-note" style="font-size:11px;color:var(--muted);margin-top:2px;">${k.note}</div>` : ''}</div>`).join('');
+  // ===== สรุปมูลค่าต่อหลักทรัพย์ (THB) =====
+  (function secSummary() {
+    const kp = document.getElementById('kpis'); if (!kp) return;
+    let box = document.getElementById('secSummary');
+    if (!box) { box = document.createElement('div'); box.id = 'secSummary'; box.className = 'card'; box.style.margin = '12px 0'; kp.parentNode.insertBefore(box, kp.nextSibling); }
+    const u = {}, inv = {}, ccy = {};
+    trades.forEach(t => { const s = t.security; if (!s) return; const n = +t.units || 0;
+      const thb = t.total_thb || DL.usdToThb(t.total_usd || 0, t.iso_date) || 0; if (t.ccy) ccy[s] = t.ccy;
+      if (isBuy(t)) { u[s] = (u[s] || 0) + n; inv[s] = (inv[s] || 0) + thb; } else if (isSell(t)) { const pu = u[s] ? (inv[s] / u[s]) : 0; u[s] = (u[s] || 0) - n; inv[s] = Math.max(0, (inv[s] || 0) - pu * n); } });
+    const today = new Date().toISOString().slice(0, 10);
+    const rows = Object.keys(u).filter(s => u[s] > 1e-6).map(s => {
+      const pr = prices[s], dv = DL.priceDivisor ? (DL.priceDivisor(s) || 1) : 1;
+      let mv = null; if (pr != null && pr !== '') { const nat = +pr * u[s] / dv; mv = ccy[s] === 'USD' ? DL.usdToThb(nat, today) : nat; }
+      return { s, cls: DL.clsLabel ? DL.clsLabel((trades.find(t => t.security === s) || {}).asset_class) : '', inv: inv[s], mv, pl: mv == null ? null : mv - inv[s] };
+    }).sort((a, b) => (b.mv ?? b.inv) - (a.mv ?? a.inv));
+    const tot = rows.reduce((a, r) => a + (r.mv ?? r.inv), 0);
+    const pc = v => v > 0 ? 'var(--success)' : (v < 0 ? 'var(--error,#d33)' : 'inherit');
+    const byC = {};
+    rows.forEach(r => { const k = r.cls || 'Other'; const g = byC[k] || (byC[k] = { n: 0, inv: 0, mv: 0, pinv: 0, pl: 0 }); g.n++; g.inv += r.inv; g.mv += (r.mv ?? r.inv); if (r.pl != null) { g.pl += r.pl; g.pinv += r.inv; } });
+    const cRows = Object.entries(byC).sort((x, y) => y[1].mv - x[1].mv);
+    const cT = cRows.reduce((a, [, g]) => ({ n: a.n + g.n, inv: a.inv + g.inv, mv: a.mv + g.mv, pl: a.pl + g.pl, pinv: a.pinv + g.pinv }), { n: 0, inv: 0, mv: 0, pl: 0, pinv: 0 });
+    const cLine = (k, g, bold) => `<tr${bold ? ' style="font-weight:600"' : ''}><td>${k}</td><td style="text-align:right">${g.n}</td><td style="text-align:right">${money(g.inv, 0)}</td><td style="text-align:right">${money(g.mv, 0)}</td><td style="text-align:right;color:${pc(g.pl)}">${(g.pl >= 0 ? '+' : '') + money(g.pl, 0)}</td><td style="text-align:right;color:${pc(g.pl)}">${g.pinv ? fmt(g.pl / g.pinv * 100, 1) + '%' : '—'}</td><td style="text-align:right">${tot ? fmt(g.mv / tot * 100, 1) + '%' : ''}</td></tr>`;
+    const clsHtml = `<h3 style="margin:0 0 8px;font-size:14px">กำไร/ขาดทุน ตามชนิดสินทรัพย์ (THB)</h3><table class="rpt" style="margin-bottom:14px"><thead><tr><th>ชนิด</th><th style="text-align:right">ตัว</th><th style="text-align:right">ต้นทุน (฿)</th><th style="text-align:right">มูลค่าตลาด (฿)</th><th style="text-align:right">กำไร/ขาดทุน (฿)</th><th style="text-align:right">P/L %</th><th style="text-align:right">สัดส่วน</th></tr></thead><tbody>` + cRows.map(([k, g]) => cLine(k, g)).join('') + cLine('รวม', cT, true) + `</tbody></table>`;
+    // sync KPI cards with table numbers
+    (function syncKpi() {
+      let usdT = 0, thbT = 0; rows.forEach(r => { if (r.pl == null) return; if (ccy[r.s] === 'USD') usdT += r.pl; else thbT += r.pl; });
+      const px = (typeof _plUsdInThb === 'number') ? _plUsdInThb : 0, fxG = usdT - px;
+      const sg = v => (v >= 0 ? '+' : '') + money(v, 0);
+      const cards = [...document.querySelectorAll('#kpis .kpi')];
+      const find = t => cards.find(k => (k.querySelector('.label') || {}).textContent === t);
+      const c1 = find('กำไร/ขาดทุน (แยกสกุลเงิน)');
+      if (c1) { c1.querySelector('.value').innerHTML = `<span style="color:${pc(usdT)}">${sg(usdT)} ฿ หุ้น US</span> <span style="font-size:11px;color:var(--muted)">(ราคา ${sg(px)} · ค่าเงิน ${sg(fxG)})</span><br><span style="color:${pc(thbT)}">${sg(thbT)} ฿ ไทย/กองทุน/ทอง</span>`; const n = c1.querySelector('.kpi-note'); if (n) n.textContent = 'ตรงกับตารางด้านล่าง · ราคา = หุ้นขึ้นลง, ค่าเงิน = บาทอ่อน/แข็ง'; }
+      const c2 = find('กำไร/ขาดทุน รวมเป็นบาท');
+      if (c2) { const v = c2.querySelector('.value'); v.style.color = pc(usdT + thbT); v.innerHTML = sg(usdT + thbT) + ' <span class="unit">THB</span>'; }
+    })();
+    box.innerHTML = clsHtml + `<h3 style="margin:0 0 8px;font-size:14px">สรุปมูลค่าต่อหลักทรัพย์ (THB) · ${rows.length} ตัว · รวม ${money(tot, 0)} ฿</h3>
+      <div style="max-height:360px;overflow:auto"><table class="rpt"><thead><tr><th>หลักทรัพย์</th><th>ชนิด</th><th style="text-align:right">ต้นทุน (฿)</th><th style="text-align:right">มูลค่าตลาด (฿)</th><th style="text-align:right">กำไร/ขาดทุน (฿)</th><th style="text-align:right">สัดส่วน</th></tr></thead><tbody>` +
+      rows.map(r => `<tr><td>${r.s}</td><td>${r.cls || ''}</td><td style="text-align:right">${money(r.inv, 0)}</td><td style="text-align:right">${r.mv == null ? '—' : money(r.mv, 0)}</td><td style="text-align:right;color:${pc(r.pl)}">${r.pl == null ? '—' : (r.pl >= 0 ? '+' : '') + money(r.pl, 0)}</td><td style="text-align:right">${tot ? fmt((r.mv ?? r.inv) / tot * 100, 1) + '%' : ''}</td></tr>`).join('') +
+      `</tbody></table></div><div style="font-size:11px;color:var(--muted);margin-top:4px">USD แปลงเป็นบาทด้วยเรทล่าสุด · ไม่มีราคา = "—" (สัดส่วนใช้ต้นทุนแทน)</div>`;
+  })();
   document.getElementById('dashSub').textContent =
     `${payload.trade_count || trades.length} รายการ จาก ${payload.file_count || '?'} ไฟล์ · ช่วง ${dmy(dates[0])} – ${dmy(dates[dates.length - 1])}`;
   document.getElementById('dashFoot').textContent =

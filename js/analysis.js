@@ -33,7 +33,7 @@ DL.register('analysis', function (payload) {
     if (t.ccy) a.ccy = t.ccy;
     const native = (t.ccy === 'USD') ? (t.total_usd || 0) : (t.total_thb || 0);
     if (BUY[t.type]) { a.units += (t.units || 0); a.inv += native; }
-    else if (SELL[t.type]) { a.units -= (t.units || 0); a.inv -= native; }
+    else if (SELL[t.type]) { const _u = t.units || 0, _r = a.units > 1e-9 ? Math.min(1, _u / a.units) : 1; a.inv -= a.inv * _r; a.units -= _u; }
   });
   // dividends per sym + by month
   const dsum = {}, divByMonth = {};
@@ -81,7 +81,19 @@ DL.register('analysis', function (payload) {
   if (sub) sub.textContent = `${rows.length} หลักทรัพย์ที่ถืออยู่ · ใส่ราคาแล้ว ${priced.length} · จ่ายปันผล ${withDiv.length}`;
 
   // ---------- 1) Performance bar (P/L %) ----------
-  const perf = priced.slice().sort((a, b) => b.plpct - a.plpct);
+  const PK = 'dimelog_perf_cls';
+  const clsOf = r => (DL.clsLabel ? DL.clsLabel((DL.allTrades().find(t => t.security === r.sym) || {}).asset_class) : '') || 'Other';
+  priced.forEach(r => r._cls = clsOf(r));
+  const pCls = [...new Set(priced.map(r => r._cls))].sort();
+  let pSel = localStorage.getItem(PK) || 'all'; if (pSel !== 'all' && !pCls.includes(pSel)) pSel = 'all';
+  const pEl = document.getElementById('anPerf');
+  if (pEl) {
+    let bar = document.getElementById('anPerfPills');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'anPerfPills'; bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px'; pEl.parentNode.insertBefore(bar, pEl); }
+    bar.innerHTML = ['all', ...pCls].map(k => { const on = k === pSel; return `<button data-k="${k}" style="height:28px;padding:0 12px;border-radius:14px;font-size:12px;cursor:pointer;border:1px solid var(--primary);${on ? 'background:var(--primary);color:#fff' : 'background:transparent;color:var(--primary)'}">${k === 'all' ? 'ทั้งหมด' : k} (${k === 'all' ? priced.length : priced.filter(r => r._cls === k).length})</button>`; }).join('');
+    bar.querySelectorAll('button').forEach(b => b.onclick = () => { localStorage.setItem(PK, b.dataset.k); const m = document.querySelector('.main'), sm = m ? m.scrollTop : 0, sw = window.scrollY; DL.refreshAll ? DL.refreshAll() : location.reload(); const back = () => { if (m) m.scrollTop = sm; window.scrollTo(0, sw); }; back(); requestAnimationFrame(back); setTimeout(back, 60); });
+  }
+  const perf = priced.filter(r => pSel === 'all' || r._cls === pSel).sort((a, b) => b.plpct - a.plpct);
   if (perf.length) {
     Highcharts.chart('anPerf', {
       chart: { type: 'bar', backgroundColor: 'transparent', style: { fontFamily: C('--font') } },

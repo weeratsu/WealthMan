@@ -56,7 +56,7 @@ DL.register('holdings', function (payload) {
       const thbVal = (t.total_thb != null && t.total_thb !== '') ? t.total_thb
                      : (t.total_usd != null ? (DL.usdToThb(t.total_usd, t.iso_date) || 0) : 0);
       if (BUY[t.type]) { a.units += u; a.buys++; a.inv_thb += (thbVal || 0); a.inv_usd += (t.total_usd || 0); a.buy_thb += (thbVal || 0); a.buy_units += u; }
-      else if (SELL[t.type]) { a.units -= u; a.sells++; a.inv_thb -= (thbVal || 0); a.inv_usd -= (t.total_usd || 0); a.sell_thb += (thbVal || 0); a.sell_units += u; }
+      else if (SELL[t.type]) { const _r = a.units > 1e-9 ? Math.min(1, u / a.units) : 1; a.inv_thb -= a.inv_thb * _r; a.inv_usd -= a.inv_usd * _r; a.units -= u; a.sells++; a.sell_thb += (thbVal || 0); a.sell_units += u; }
       a.fees_thb += (t.fee_thb || 0);
       a.n++;
       const d = t.iso_date || '';
