@@ -20,7 +20,7 @@ var TABS = {
   // v3: key = trade_key (txn_id|order_no) — txn_id is per slip, one slip can contain several orders
   Trades: ['trade_key','txn_id','asset_class','asset_manager','doc_no','issue_date','iso_date','effective_date','fx_thb_usd','order_no',
            'settlement','type','security','exchange','units','price','ccy','gross_usd','fee_usd','total_usd','gross_thb',
-           'fee_thb','total_thb','source_file','source','note','deleted','updated_at'],
+           'fee_thb','total_thb','source_file','source','note','deleted','updated_at','fund_type','sellable_date'],
   Dividends: ['div_id','security','pay_date','record_date','per_share','gross_usd','wht_usd','fee_usd','net_usd','ccy',
               'note','source','deleted','updated_at'],
   Securities: ['security','price','price_date','price_unit','class','type','note','updated_at'],
