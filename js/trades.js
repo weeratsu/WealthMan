@@ -74,7 +74,7 @@ DL.register('trades', function (payload) {
     { id:'ftype', h:'Type',                get:t=>DL.typeOf(t.security)||'', kind:'text', tip:'ประเภทหลักทรัพย์ (ETF/US Stock/RMF/SSF/LTF…) — กำหนดที่ Classify · ตัวที่มีเงื่อนไขจะคิดวันขายได้ให้' },
     { id:'am',    h:'Asset Manager',     get:t=>DL.trxAmName(t),         kind:'text', tip:'ผู้จัดการสินทรัพย์/ที่มา — Dime, Hua Seng Heng ฯลฯ (อ้างด้วย id ภายใน แก้ชื่อได้ที่ Settings)' },
     { id:'type',  h:'ประเภท',            get:t=>t.type||'',              kind:'text', tip:'ประเภทรายการ — SUB=ซื้อกองทุน, RED=ขายกองทุน, SWI/SWO=สับเปลี่ยนเข้า/ออก, BUY=ซื้อ, SEL=ขาย' },
-    { id:'status', h:'สถานะ', get:t=>(t._manual && (!t.effective_date || t.units == null || t.units === '' || t.price == null || t.price === ''))?'⏳ รอราคา':'', kind:'text', tip:'รอราคา = ยังไม่มีวันมีผล/จำนวนหน่วย/ราคา (รอ NAV) — แก้รายการเมื่อได้ยืนยัน' },
+    { id:'status', h:'สถานะ', get:t=>(t._manual && !(+t.total_thb || +t.total_usd) && (t.units == null || t.units === '' || t.price == null || t.price === ''))?'⏳ รอราคา':'', kind:'text', tip:'รอราคา = ยังไม่มีจำนวนหน่วย/ราคา (รอ NAV) — แก้รายการเมื่อได้ยืนยัน' },
     { id:'sec',   h:'หลักทรัพย์',        get:t=>t.security||'',          kind:'text', tip:'ชื่อหลักทรัพย์/กองทุน' },
     { id:'sellable', h:'ขายได้',          get:t=>isBuyish(t.type)?(t.sellable_date||''):'', kind:'date', tip:'วันที่ขายได้โดยไม่เสียสิทธิภาษี (RMF/SSF/Thai ESG/LTF) — แสดงเฉพาะรายการซื้อ (BUY/SUB)' },
     { id:'exch',  h:'ตลาด',              get:t=>t.exchange||'-',         kind:'text', tip:'ตลาดหลักทรัพย์ — กองทุนไทย/ทองเป็นผู้ให้บริการ' },
@@ -269,6 +269,12 @@ DL.register('trades', function (payload) {
   document.getElementById('btnImport').addEventListener('click', () => document.getElementById('fileImport').click());
   document.getElementById('fileImport').addEventListener('change', importJSON);
 
+  // repair: crypto rows imported with Excel serial dates (Dec 4 2026)
+  (function fixSerialDates() {
+    const L = DL.loadManual(); let ch = 0;
+    L.forEach(x => { const v = x.iso_date; if (v != null && /^\d+(\.\d+)?$/.test(String(v))) { const dt = XLSX.SSF.parse_date_code(+v); if (dt) { x.iso_date = `${dt.y}-${String(dt.m).padStart(2,'0')}-${String(dt.d).padStart(2,'0')}`; ch++; } } });
+    if (ch) { DL.saveManual(L); setTimeout(() => { DL.refreshAll && DL.refreshAll(); DL.toast('แก้วันที่ ' + ch + ' รายการแล้ว'); }, 0); }
+  })();
   // ===== Add manual transaction form =====
   const $ = id => document.getElementById(id);
   function fillFormDropdowns() {
@@ -365,7 +371,7 @@ DL.register('trades', function (payload) {
       sellable_date: $('mfSellable').value || '', order_no: $('mfOrder').value.trim() || DL.genMid(),
       txn_id: $('mfOrder').value.trim() || ('MAN-' + sec), note: $('mfNote').value.trim(),
     };
-    trx.status = (!trx.effective_date || trx.units == null || trx.price == null) ? 'pending' : '';
+    trx.status = (!(trx.total_thb || trx.total_usd)) && (trx.units == null || trx.price == null) ? 'pending' : '';
     if (EDIT_ID && EDIT_AUTO) {
       const ov = DL.loadAutoOv(); const keep = Object.assign({}, trx); delete keep._mid; delete keep.txn_id; delete keep.order_no;
       ov[EDIT_ID] = keep; DL.saveAutoOv(ov);
@@ -416,6 +422,49 @@ DL.register('trades', function (payload) {
         const wb = XLSX.read(rd.result, { type: 'array' });
         const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
         const cur = DL.loadManual(); let n = 0;
+        // ===== Crypto exchange exports (Bitkub xlsx / Maxbit csv) =====
+        const h0 = rows.length ? Object.keys(rows[0]) : [];
+        const isBK = h0.includes('Transaction date') && h0.includes('Currency') && h0.includes('Amount');
+        const isMXT = h0.includes('Pair') && h0.includes('Direction') && h0.includes('Txn ID');
+        const isMXF = h0.includes('Asset') && h0.includes('Fee THB') && h0.includes('Txn ID');
+        if (isBK || isMXT || isMXF) {
+          const serIso = v => { if (typeof v === 'number') { const dt = XLSX.SSF.parse_date_code(v); return dt ? `${dt.y}-${String(dt.m).padStart(2,'0')}-${String(dt.d).padStart(2,'0')}` : ''; } return String(v).trim().slice(0, 10); };
+          const ex = isBK ? 'Bitkub' : 'Maxbit', am = DL.amId(ex, true, 'manual'), cash = 'THB (' + ex + ')';
+          const have = new Set(cur.map(x => x.order_no)); let skip = 0;
+          const nn = s => { const v = parseFloat(String(s).replace(/,/g, '')); return isNaN(v) ? null : v; };
+          const amt = (s, u) => { let t = 0; String(s).replace(new RegExp('([+-])\\s*([\\d,.]+)\\s*' + u + '(?!\\()', 'g'), (_, sg, v) => { t += (sg === '+' ? 1 : -1) * parseFloat(v.replace(/,/g, '')); }); return t; };
+          const add = o => { if (have.has(o.order_no)) { skip++; return; } have.add(o.order_no);
+            cur.push(Object.assign({ _mid: DL.genMid(), asset_class: 'crypto', am_id: am, exchange: ex, fund_type: '', ccy: 'THB', total_usd: null, effective_date: '', sellable_date: '', txn_id: o.order_no, note: '' }, o)); n++; };
+          rows.forEach(r => {
+            if (isBK) {
+              const dt = String(r['Transaction date']).trim(), d = dt.slice(0, 10), coin = String(r.Currency).trim(), ty = String(r.Type).trim();
+              const key = 'BK-' + dt.replace(/\D/g, '') + '-' + coin + '-' + ty;
+              const thb = amt(r.Amount, 'THB'), qty = Math.abs(amt(r.Amount, coin === 'THB' ? 'THB' : coin)), fee = Math.abs(amt(r.Fee, 'THB'));
+              if (ty === 'Deposit' || ty === 'Withdraw') {
+                if (coin === 'THB') add({ type: ty === 'Deposit' ? 'DEP' : 'WDR', security: cash, units: Math.abs(thb), price: 1, total_thb: Math.abs(thb), fee_thb: 0, iso_date: d, order_no: key, note: 'Bitkub ' + ty });
+                else add({ type: ty === 'Deposit' ? 'SWI' : 'SWO', security: coin, units: qty, price: 0, total_thb: 0, fee_thb: 0, iso_date: d, order_no: key, note: 'Bitkub coin ' + ty + ' (ทุน 0)' });
+              } else if (ty === 'Buy' || ty === 'Sell') {
+                add({ type: ty === 'Buy' ? 'BUY' : 'SELL', security: coin, units: qty, price: nn(String(r.Price).replace(/THB/, '')), total_thb: Math.abs(thb), fee_thb: fee || (Math.abs(amt(r.Fee, 'THB\\(fee credit\\)')) || null), iso_date: d, order_no: key, note: String(r.Fee).includes('fee credit') ? 'fee credit' : '' });
+              }
+            } else if (isMXT) {
+              if (String(r.Status).trim() !== 'Completed') return;
+              const coin = String(r.Pair).split('/')[0], buy = /BUY/i.test(r.Direction);
+              add({ type: buy ? 'BUY' : 'SELL', security: coin, units: nn(r.Amount), price: nn(r.Price), total_thb: nn(r.Total), fee_thb: nn(r.Fee), iso_date: serIso(r.Date), order_no: 'MX-T' + r['Txn ID'], note: 'Maxbit ' + (r['Order Type'] || '') });
+            } else {
+              if (String(r.Status).trim() !== 'Completed') return;
+              const dep = /Deposit/i.test(r.Type);
+              add({ type: dep ? 'DEP' : 'WDR', security: cash, units: nn(r.Amount), price: 1, total_thb: nn(r.Amount), fee_thb: nn(r['Fee THB']), iso_date: serIso(r.Date), order_no: 'MX-F' + r['Txn ID'], note: 'Maxbit ' + r.Type });
+            }
+          });
+          // balance check → ADJ so THB cash never goes negative (money in from outside the export)
+          let bal = 0; cur.filter(x => x.asset_class === 'crypto' && x.am_id === am).forEach(x => { const v = +x.total_thb || 0;
+            if (x.type === 'DEP' || x.type === 'ADJ') bal += v; else if (x.type === 'WDR') bal -= v + (+x.fee_thb || 0); else if (x.type === 'BUY') bal -= v; else if (x.type === 'SELL') bal += v; });
+          if (isBK && bal < -0.005 && !have.has('BK-ADJ')) { const last = cur.filter(x => x.am_id === am).map(x => x.iso_date).sort()[0];
+            cur.push({ _mid: DL.genMid(), asset_class: 'crypto', am_id: am, type: 'ADJ', security: cash, exchange: ex, units: +(-bal).toFixed(2), price: 1, ccy: 'THB', total_thb: +(-bal).toFixed(2), fee_thb: 0, iso_date: last, effective_date: '', sellable_date: '', order_no: 'BK-ADJ', txn_id: 'BK-ADJ', note: 'ปรับยอด: เงินบาทเข้าที่ไม่อยู่ในไฟล์ export (แก้เป็นรายการจริงได้)' }); n++; }
+          DL.saveManual(cur); applyFilter(); DL.refreshAll && DL.refreshAll();
+          DL.toast(`${ex}: นำเข้า ${n} รายการ` + (skip ? ` · ข้ามซ้ำ ${skip}` : ''));
+          ev.target.value = ''; return;
+        }
         const toIso = v => {
           if (v == null || v === '') return '';
           if (typeof v === 'number') { const dt = XLSX.SSF.parse_date_code(v); return dt ? `${dt.y}-${String(dt.m).padStart(2,'0')}-${String(dt.d).padStart(2,'0')}` : ''; }

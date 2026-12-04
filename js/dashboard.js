@@ -121,6 +121,9 @@ DL.register('dashboard', function (payload) {
       return { s, cls: DL.clsLabel ? DL.clsLabel((trades.find(t => t.security === s) || {}).asset_class) : '', inv: inv[s], mv, pl: mv == null ? null : mv - inv[s] };
     }).sort((a, b) => (b.mv ?? b.inv) - (a.mv ?? a.inv));
     const tot = rows.reduce((a, r) => a + (r.mv ?? r.inv), 0);
+    // Dec 4 2026: snapshot WealthMan's own holdings for LegacyMan (read-only) — only when changed
+    try { const snap = JSON.stringify(rows.map(r => ({ s: r.s, cls: r.cls, units: Math.round(u[r.s] * 1e6) / 1e6, inv: Math.round(r.inv * 100) / 100, mv: r.mv == null ? null : Math.round(r.mv * 100) / 100, ccy: ccy[r.s] || '' })));
+      if (localStorage.getItem('wm_holdings') !== snap) localStorage.setItem('wm_holdings', snap); } catch (e) {}
     const pc = v => v > 0 ? 'var(--success)' : (v < 0 ? 'var(--error,#d33)' : 'inherit');
     const byC = {};
     rows.forEach(r => { const k = r.cls || 'Other'; const g = byC[k] || (byC[k] = { n: 0, inv: 0, mv: 0, pinv: 0, pl: 0 }); g.n++; g.inv += r.inv; g.mv += (r.mv ?? r.inv); if (r.pl != null) { g.pl += r.pl; g.pinv += r.inv; } });
@@ -148,6 +151,20 @@ DL.register('dashboard', function (payload) {
       <div style="max-height:360px;overflow:auto"><table class="rpt"><thead><tr><th>หลักทรัพย์</th><th>ชนิด</th><th style="text-align:right">ต้นทุน (฿)</th><th style="text-align:right">มูลค่าตลาด (฿)</th><th style="text-align:right">กำไร/ขาดทุน (฿)</th><th style="text-align:right">สัดส่วน</th></tr></thead><tbody>` +
       rows.map(r => `<tr><td>${r.s}</td><td>${r.cls || ''}</td><td style="text-align:right">${money(r.inv, 0)}</td><td style="text-align:right">${r.mv == null ? '—' : money(r.mv, 0)}</td><td style="text-align:right;color:${pc(r.pl)}">${r.pl == null ? '—' : (r.pl >= 0 ? '+' : '') + money(r.pl, 0)}</td><td style="text-align:right">${tot ? fmt((r.mv ?? r.inv) / tot * 100, 1) + '%' : ''}</td></tr>`).join('') +
       `</tbody></table></div><div style="font-size:11px;color:var(--muted);margin-top:4px">USD แปลงเป็นบาทด้วยเรทล่าสุด · ไม่มีราคา = "—" (สัดส่วนใช้ต้นทุนแทน)</div>`;
+  })();
+  // ===== Crypto wallets: THB in / cash balance =====
+  (function cryptoWallets() {
+    const ct = allT.filter(t => t.asset_class === 'crypto'); const kp = document.getElementById('kpis');
+    let box = document.getElementById('cryptoWallets');
+    if (!ct.length || !kp) { if (box) box.remove(); return; }
+    if (!box) { box = document.createElement('div'); box.id = 'cryptoWallets'; box.className = 'card'; box.style.margin = '12px 0'; kp.parentNode.insertBefore(box, kp.nextSibling); }
+    const W = {};
+    ct.forEach(t => { const w = DL.trxAmName(t) || t.exchange || '-'; const g = W[w] || (W[w] = { dep: 0, wdr: 0, cash: 0, fee: 0 }); const v = +t.total_thb || 0;
+      if (t.type === 'DEP' || t.type === 'ADJ') { g.dep += v; g.cash += v; } else if (t.type === 'WDR') { g.wdr += v; g.cash -= v + (+t.fee_thb || 0); }
+      else if (isBuy(t)) g.cash -= v; else if (isSell(t)) g.cash += v; g.fee += (+t.fee_thb || 0); });
+    const rs = Object.entries(W);
+    box.innerHTML = `<h3 style="margin:0 0 8px;font-size:14px">🪙 Crypto wallets (THB)</h3><table class="rpt"><thead><tr><th>Wallet</th><th style="text-align:right">ฝากรวม</th><th style="text-align:right">ถอนรวม</th><th style="text-align:right">ลงเงินสุทธิ</th><th style="text-align:right">เงินบาทคงเหลือ</th><th style="text-align:right">ค่าธรรมเนียม</th></tr></thead><tbody>` +
+      rs.map(([w, g]) => `<tr><td>${w}</td><td style="text-align:right">${money(g.dep, 2)}</td><td style="text-align:right">${money(g.wdr, 2)}</td><td style="text-align:right;font-weight:600">${money(g.dep - g.wdr, 2)}</td><td style="text-align:right">${money(g.cash, 2)}</td><td style="text-align:right">${money(g.fee, 2)}</td></tr>`).join('') + `</tbody></table>`;
   })();
   document.getElementById('dashSub').textContent =
     `${payload.trade_count || trades.length} รายการ จาก ${payload.file_count || '?'} ไฟล์ · ช่วง ${dmy(dates[0])} – ${dmy(dates[dates.length - 1])}`;

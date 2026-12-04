@@ -5,6 +5,8 @@ data/inv_data_full.js
 scripts/config.json
 # Google Sheet endpoint + token (Nov 11 2026)
 js/config-sheet.js
+# CashMan/LoanMan read tokens for Net Worth (Dec 4 2026)
+js/config-sources.js
 # log การรัน (มี path เครื่อง)
 scripts/run_log.txt
 # ไฟล์ export Excel (พอร์ตเต็ม)

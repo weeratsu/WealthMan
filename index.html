@@ -28,6 +28,7 @@
     <div class="dl-sb-brand"><img src="assets/favicon-32.png" alt="">WealthMan</div>
     <div class="sb-grp">Overview</div>
     <a data-nav="dashboard" class="active"><span class="ic">📊</span><span>Dashboard</span></a>
+    <a data-nav="networth"><span class="ic">🏦</span><span>Net Worth</span></a>
     <div class="sb-grp">Portfolio</div>
     <a data-nav="holdings"><span class="ic">📦</span><span>Holdings</span></a>
     <div class="sb-grp">Records</div>
@@ -48,6 +49,7 @@
 
   <main class="main">
     <!-- ===== Panel: Dashboard ===== -->
+    <section class="panel" id="panel-networth"></section>
     <section class="panel active" id="panel-dashboard">
       <div class="top"><div><h1>Dashboard</h1><div class="sub" id="dashSub">กำลังโหลดข้อมูล…</div></div></div>
       <div class="kpis" id="kpis"></div>
@@ -821,6 +823,8 @@
   <script src="js/analysis.js"></script>
   <script src="js/classify.js"></script>
   <script src="js/fx.js"></script>
+  <script src="js/config-sources.js" onerror="/* ไม่มี config Net Worth */"></script>
+  <script src="js/networth.js"></script>
   <script src="js/setup.js"></script>
   <script>
     // init เมื่อ DL พร้อม (กัน error ถ้าสคริปต์ภายนอกยังโหลดไม่เสร็จในบางสภาพแวดล้อม)

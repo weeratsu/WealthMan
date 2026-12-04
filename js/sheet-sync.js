@@ -102,7 +102,7 @@
     if (!cfg || busy) return Promise.resolve(); busy = true; chip('⏳ saving to Sheet…');
     var d; try { d = rowsFromLocal(); } catch (e) { busy = false; chip('⚠ Sheet sync error', 1); console.error(e); return Promise.resolve(); }
     // v3 SAFETY: never push before a successful pull in this page load (prevents an empty/new browser overwriting the Sheet)
-    if (!pulledOK) { busy = false; chip('⚠ not synced: Sheet not loaded yet', 1); return Promise.resolve(); }
+    if (!pulledOK) { busy = false; pendingPush = true; chip('⏳ waiting for Sheet…'); return Promise.resolve(); }   // v11: retried after pull
     // v3 SAFETY: refuse if this browser has much less data than the Sheet (e.g. cleared browser)
     if (sheetKeys > 0 && d.Settings.length < Math.ceil(sheetKeys * 0.5)) {
       busy = false; chip('⚠ blocked: this browser has less data than Sheet', 1);
@@ -158,13 +158,14 @@
         }
       });
       last.pull = new Date().toISOString();
+      if (pendingPush) { pendingPush = false; setTimeout(push, 1500); }   // v11: change made before pull finished
       // first run: Sheet empty -> upload everything from this browser
       // v4: also upload when the readable tabs are still empty (e.g. an earlier attempt wrote only Settings)
       if (!rows.length || !((j.data && j.data.Trades) || []).length) { setTimeout(push, 1500); }
       return n > 0;
     });
   }
-  var pulledOK = false, sheetKeys = 0, sheetManual = {};
+  var pulledOK = false, sheetKeys = 0, sheetManual = {}, pendingPush = false;
   function restorePrev() { var n = 0; for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i);
       if (k && k.indexOf('wm__prev:') === 0) { s.call(localStorage, k.slice(9), g.call(localStorage, k)); n++; } } return n + ' key(s) restored — reload the page'; }
   window.wmSheet = { push: push, pull: pull, restorePrev: restorePrev,

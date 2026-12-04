@@ -41,7 +41,8 @@ window.DL = (function () {
   const DEFAULT_CLASSES = {
     offshore:    { label: 'Offshore',    builtin: true },
     mutual_fund: { label: 'Mutual Fund', builtin: true },
-    gold:        { label: 'Gold',        builtin: true }
+    gold:        { label: 'Gold',        builtin: true },
+    crypto:      { label: 'Crypto',      builtin: true }
   };
   const CLASS_KEY = 'dimelog_asset_classes';
   function loadClasses() {
