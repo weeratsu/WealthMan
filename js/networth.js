@@ -20,18 +20,21 @@ DL.register('networth', function () {
     const cd = (D.card_due && D.card_due.cards) || {};
     const cards = (D.cards || []).filter(x => !x.deleted).map(x => { const s = cd[x.name]; return { name: x.name, inst: bk[x.bank] || '', bal: s ? n(s.due) + n(s.inst) : n(x.current_balance) }; });
     const R = D.retirement || {};
-    return { acc, cards, pvd: { bal: n(R.epf_balance), at: R.epf_updated_at || '' }, sso: { acc: n(R.sso_accumulated), at: R.sso_updated_at || '' }, at: new Date().toISOString() };
+    const veh = (D.vehicles || []).filter(v => (v.status || 'active') === 'active').map(v => ({ id: v.id || v.plate || v.name, name: [v.name, v.year].filter(Boolean).join(' '), plate: v.plate || '' }));
+    return { acc, cards, veh, pvd: { bal: n(R.epf_balance), at: R.epf_updated_at || '' }, sso: { acc: n(R.sso_accumulated), at: R.sso_updated_at || '' }, at: new Date().toISOString() };
   }
   async function loanman() {
     const c = cfg.loanman; if (!c || !c.endpoint) throw new Error('ไม่ได้ตั้งค่า');
     const D = (await getJSON(c.endpoint + '?token=' + encodeURIComponent(c.token))).data || {};
     const ppl = {}; (D.people || []).forEach(p => { ppl[p.id] = p.name; });
-    const per = {};
+    const per = {}, ct = [];
     (D.debtors || []).filter(d => d.status !== 'closed').forEach(d => { let bal = n(d.openP);
       (D.txns || []).filter(t => t.did === d.id).forEach(t => { bal += t.type === 'borrow' ? n(t.amt) : -n(t.amt); });
       const v = (d.bal_now != null && d.bal_now !== '') ? n(d.bal_now) : Math.max(bal, 0), nm = ppl[d.pid] || d.name || '-';
-      per[nm] = (per[nm] || 0) + v; });
-    return { list: Object.entries(per).filter(([, v]) => Math.abs(v) > 0.005).map(([name, bal]) => ({ name, bal })), at: new Date().toISOString() };
+      per[nm] = (per[nm] || 0) + v;
+      if (v > 0.005) { let end = ''; if (d.start && +d.months > 0) { const s = new Date(d.start); s.setMonth(s.getMonth() + +d.months); end = s.toISOString().slice(0, 10); }
+        ct.push({ name: nm, label: d.name || '', v, end, inst: +d.inst || 0 }); } });
+    return { list: Object.entries(per).filter(([, v]) => Math.abs(v) > 0.005).map(([name, bal]) => ({ name, bal })), ct, at: new Date().toISOString() };
   }
   async function ipf() {
     const c = cfg.ipf; if (!c || !c.endpoint) throw new Error('ไม่ได้ตั้งค่า');
@@ -77,6 +80,9 @@ DL.register('networth', function () {
     Object.entries(wm.byCls).forEach(([k, v]) => A.push({ g: 'การลงทุน', name: k, v, src: 'WealthMan' }));
     Object.entries(wm.cash).filter(([, v]) => Math.abs(v) > 0.005).forEach(([k, v]) => A.push({ g: 'การลงทุน', name: 'เงินบาทใน ' + k, v, src: 'WealthMan' }));
     (lm.list || []).forEach(x => A.push({ g: 'ให้ยืม', name: x.name, v: x.bal, src: 'LoanMan' }));
+    let MAN = []; try { MAN = JSON.parse(localStorage.getItem('wm_nw_manual') || '[]') || []; } catch (e) {}
+    MAN.forEach(m => { if (+m.v) A.push({ g: m.g || 'อื่นๆ', name: m.name, v: +m.v, src: 'กรอกเอง', at: m.at });
+      if (+m.loan) L.push({ g: 'หนี้ ' + (m.g || 'อื่นๆ'), name: m.name, v: +m.loan, src: 'กรอกเอง', at: m.at }); });
     ((SRC.ipf || {}).list || []).forEach(x => { if (x.v) A.push({ g: 'ประกันชีวิต', name: x.name + (x.no ? ' · ' + x.no : '') + ' (เวนคืนปีที่ ' + x.yr + ')', v: x.v, src: 'IPF' }); if (x.div) A.push({ g: 'ประกันชีวิต', name: 'ปันผลสะสม · ' + x.name, v: x.div, src: 'IPF' }); });
     const sa = A.reduce((s, x) => s + x.v, 0), sl = L.reduce((s, x) => s + x.v, 0), nw = sa - sl;
     const grp = arr => { const o = {}; arr.forEach(x => { (o[x.g] = o[x.g] || []).push(x); }); return Object.entries(o).map(([g, xs]) => ({ g, xs, v: xs.reduce((s, x) => s + x.v, 0) })).sort((a, b) => b.v - a.v); };
@@ -91,6 +97,7 @@ DL.register('networth', function () {
       <div class="kpis">${kp('ทรัพย์สินรวม', sa)}${kp('หนี้สินรวม', sl, 'var(--error,#d33)')}${kp('ทรัพย์สินสุทธิ', nw, nw >= 0 ? 'var(--success)' : 'var(--error,#d33)')}</div>
       <div class="card"><h2>ทรัพย์สิน</h2><div style="display:flex;height:14px;border-radius:7px;overflow:hidden;margin:0 0 12px">${bar}</div>${tbl(GA, sa, true)}</div>
       ${GL.length ? `<div class="card" style="margin-top:12px"><h2>หนี้สิน</h2>${tbl(GL, sl, false)}</div>` : ''}
+      <div class="card" style="margin-top:12px"><h2>➕ ทรัพย์สินที่กรอกเอง <small style="font-weight:400;color:var(--muted)">บ้าน · ที่ดิน · รถ · ทองเก็บเอง ฯลฯ</small></h2><div id="nwMan"></div></div>
       <div class="card" style="margin-top:12px"><h2>🕰️ Timeline เงินที่จะได้รับตามอายุ</h2><div id="nwTl"></div></div>
       <div style="font-size:11px;color:var(--muted);margin-top:8px">การลงทุน = ยอดจาก Dashboard ของ WealthMan (เปิด Dashboard ก่อนเพื่ออัปเดต) · ยอดนี้บันทึกเป็น wm_networth ให้ LegacyMan อ่าน</div>`;
     el.querySelectorAll('tr[data-g]').forEach(tr => tr.onclick = () => { const g = tr.dataset.g; COL[g] = !COL[g]; localStorage.setItem('wm_nw_col', JSON.stringify(COL));
@@ -107,6 +114,8 @@ DL.register('networth', function () {
       const lots = {}; DL.allTrades().filter(t => DL.isBuy(t) && t.sellable_date).forEach(t => { const k = t.sellable_date.slice(0, 4) + '|' + t.security; lots[k] = (lots[k] || { d: t.sellable_date, s: t.security, v: 0 }); lots[k].v += (+t.total_thb || 0); });
       let H = {}; try { (JSON.parse(localStorage.getItem('wm_holdings') || '[]') || []).forEach(h => H[h.s] = h); } catch (e) {}
       Object.values(lots).forEach(l => add(l.d, l.v, '📈 ขายได้ไม่เสียสิทธิ์ · ' + l.s + ' (' + (DL.typeOf(l.s) || '') + ')', 'WealthMan', false));
+      const tY = new Date().toISOString().slice(0, 10);
+      ((lm.ct) || []).forEach(x => add(x.end && x.end > tY ? x.end : tY, x.v, '🤝 เงินให้ยืมคืน · ' + x.name + (x.label ? ' (' + x.label + ')' : '') + (x.end ? ' · ครบงวด ' + DL.dmy(x.end) : ' · ไม่กำหนดวันคืน'), 'LoanMan', false));
       if (cm.sso && cm.sso.acc) add((by + 55) + '-01-01', cm.sso.acc, '🏥 ประกันสังคม ชราภาพ (ยอดสะสมตอนนี้)', 'CashMan', false);
       if (cm.pvd && cm.pvd.bal) add((by + 60) + '-01-01', cm.pvd.bal, '💼 กองทุนสำรองเลี้ยงชีพ (สมมติออกอายุ 60 · ยอดตอนนี้)', 'CashMan', false);
       E.sort((a, b) => a.d < b.d ? -1 : 1); let cum = 0;
@@ -114,6 +123,25 @@ DL.register('networth', function () {
       document.getElementById('nwTl').innerHTML = E.length ? `<style>#nwTl table{table-layout:fixed;width:100%}#nwTl th,#nwTl td{vertical-align:top;font-family:var(--font)!important;padding:8px 10px}#nwTl th:nth-child(1),#nwTl td:nth-child(1){width:48px;text-align:center}#nwTl th:nth-child(2),#nwTl td:nth-child(2){width:56px;text-align:center}#nwTl th:nth-child(3),#nwTl td:nth-child(3){text-align:left!important;white-space:normal;line-height:1.5}#nwTl th:nth-child(4),#nwTl td:nth-child(4){width:90px;text-align:left}#nwTl th:nth-child(5),#nwTl td:nth-child(5),#nwTl th:nth-child(6),#nwTl td:nth-child(6){width:110px;text-align:right;font-variant-numeric:tabular-nums}#nwTl td small{display:inline-block;margin-left:4px}</style><table class="rpt"><thead><tr><th>อายุ</th><th>ปี</th><th>รายการ</th><th>ที่มา</th><th style="text-align:right">บาท</th><th style="text-align:right">สะสม</th></tr></thead><tbody>` +
         Object.entries(ages).map(([a, es]) => es.map((e, i) => { cum += e.v; return `<tr><td>${i ? '' : '<b>' + a + '</b>'}</td><td>${i ? '' : e.y}</td><td>${e.what}${e.sure ? ' <small style="color:var(--success)">รับประกัน</small>' : ' <small style="color:var(--muted)">ประมาณ</small>'}</td><td style="color:var(--muted)">${e.src}</td><td style="text-align:right">${money(e.v, 0)}</td><td style="text-align:right;font-weight:600">${money(cum, 0)}</td></tr>`; }).join('')).join('') +
         `</tbody></table><div style="font-size:11px;color:var(--muted);margin-top:4px">RMF/SSF/ESG = ต้นทุน ณ วันที่ขายได้ · ประกันสังคม/PVD = ยอดสะสมตอนนี้ (ยังไม่รวมเงินเพิ่มในอนาคต) · ประกัน = จาก IPF (ลูกค้าที่ติ๊ก "แสดงใน LegacyMan")</div>` : '<div style="color:var(--muted)">ยังไม่มีข้อมูล</div>';
+    })();
+    (function manUI() {
+      const box = document.getElementById('nwMan'); if (!box) return;
+      let M = []; try { M = JSON.parse(localStorage.getItem('wm_nw_manual') || '[]') || []; } catch (e) {}
+      const V = (cm.veh || []); V.forEach(v => { if (!M.some(m => m.cm === v.id)) M.push({ cm: v.id, g: 'รถ', name: v.name + (v.plate ? ' · ' + v.plate : ''), v: 0, loan: 0, at: '' }); });
+      const G = ['บ้าน / ที่ดิน', 'รถ', 'ทองเก็บเอง', 'ของสะสม', 'อื่นๆ'], sv = () => { localStorage.setItem('wm_nw_manual', JSON.stringify(M)); draw(); };
+      const inp = 'height:34px;box-sizing:border-box;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;width:100%';
+      box.innerHTML = `<style>#nwMan .mt{width:100%;table-layout:fixed}#nwMan .mt th,#nwMan .mt td{padding:8px 10px;vertical-align:middle}#nwMan .mt th:nth-child(1){width:110px}#nwMan .mt th:nth-child(3),#nwMan .mt th:nth-child(4){width:130px;text-align:right}#nwMan .mt th:nth-child(5){width:100px}#nwMan .mt th:nth-child(6){width:96px}#nwMan .mt td:nth-child(3),#nwMan .mt td:nth-child(4){text-align:right;font-variant-numeric:tabular-nums}
+        #nwMan .mf{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.1fr) max-content;gap:8px;margin-top:12px;align-items:center}#nwMan .mf>*{min-width:0}@media(max-width:1000px){#nwMan .mf{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#nwMan .mf #nmN{grid-column:span 2}}</style>
+        <table class="rpt mt"><thead><tr><th>กลุ่ม</th><th>รายการ</th><th>มูลค่า (฿)</th><th>หนี้คงค้าง (฿)</th><th>ณ วันที่</th><th></th></tr></thead><tbody>` +
+        (M.length ? M.map((m, i) => `<tr><td>${m.g}</td><td>${m.name}${m.cm ? ' <small style="color:var(--muted)">· CashMan</small>' : ''}</td><td>${+m.v ? money(+m.v, 0) : '<span style="color:var(--error,#d33)">ยังไม่ใส่</span>'}</td><td>${+m.loan ? money(+m.loan, 0) : '-'}</td><td>${m.at ? DL.dmy(m.at) : '-'}</td><td style="white-space:nowrap;text-align:right"><button class="btn" data-e="${i}" title="แก้ไข">✏️</button>${m.cm ? '' : ` <button class="btn" data-d="${i}" title="ลบ">🗑</button>`}</td></tr>`).join('') : '<tr><td colspan="6" style="color:var(--muted)">ยังไม่มีรายการ</td></tr>') +
+        `</tbody></table>
+        <div class="mf"><select id="nmG" style="${inp}">${G.map(g => `<option>${g}</option>`).join('')}</select><input id="nmN" style="${inp}" placeholder="ชื่อรายการ เช่น บ้านนนทบุรี"><input id="nmV" type="number" style="${inp};text-align:right" placeholder="มูลค่าประเมิน"><input id="nmL" type="number" style="${inp};text-align:right" placeholder="หนี้คงค้าง (ถ้ามี)"><input id="nmA" type="date" style="${inp}"><button class="btn" id="nmAdd" style="height:34px;white-space:nowrap">➕ เพิ่ม</button></div>
+        <div style="font-size:11px;color:var(--muted);margin-top:6px">รถดึงรายชื่อจาก CashMan อัตโนมัติ (ใส่มูลค่าเองด้วย ✏️) · มูลค่า = ราคาที่ขายได้จริง · หนี้คงค้าง (สินเชื่อบ้าน/รถ) ไปอยู่ฝั่งหนี้สิน</div>`;
+      let EI = -1; const $ = id => document.getElementById(id);
+      $('nmAdd').onclick = () => { const o = { g: $('nmG').value, name: $('nmN').value.trim(), v: +$('nmV').value || 0, loan: +$('nmL').value || 0, at: $('nmA').value || new Date().toISOString().slice(0, 10) };
+        if (!o.name) { DL.toast('ใส่ชื่อรายการก่อน', 'err'); return; } const ed = EI >= 0; if (ed) M[EI] = Object.assign(M[EI], o); else M.push(o); sv(); DL.toast(ed ? 'แก้ไขแล้ว' : 'เพิ่มแล้ว'); };
+      box.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { const m = M[EI = +b.dataset.e]; $('nmG').value = m.g; $('nmN').value = m.name; $('nmV').value = m.v || ''; $('nmL').value = m.loan || ''; $('nmA').value = m.at || ''; $('nmAdd').textContent = '✓ บันทึก'; $('nmV').focus(); });
+      box.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { if (!confirm('ลบ ' + M[+b.dataset.d].name + ' ?')) return; M.splice(+b.dataset.d, 1); sv(); });
     })();
     document.getElementById('nwPull').onclick = () => { document.getElementById('nwPull').textContent = 'กำลังดึง…'; pull(); };
     try { const snap = JSON.stringify({ at: new Date().toISOString().slice(0, 10), assets: sa, debts: sl, net: nw, items: A.concat(L.map(x => Object.assign({ debt: true }, x))).map(x => ({ g: x.g, name: x.name, v: Math.round(x.v * 100) / 100, src: x.src, debt: !!x.debt })) });
