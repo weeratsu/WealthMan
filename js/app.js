@@ -290,6 +290,19 @@ window.DL = (function () {
       if (!v || !+v.nav || (D[k] && D[k] >= v.date)) return; P[k] = +v.nav; D[k] = v.date; n++; }); });
     if (n) { localStorage.setItem('dimelog_prices', JSON.stringify(P)); localStorage.setItem('dimelog_price_dates', JSON.stringify(D)); console.log('NAV auto merged', n); }
   } catch (e) { console.warn('nav auto', e); } })();
+  // Dec 9 2026: merge SEC fund dividends (Settings wm_div_auto) into imported dividends — add only if no record for security+pay_date
+  (function mergeDivAuto() { try {
+    const A = JSON.parse(localStorage.getItem('wm_div_auto') || 'null'); if (!A || !A.items || !A.items.length) return;
+    const K = 'dimelog_dividends_import', cur = JSON.parse(localStorage.getItem(K) || '[]') || [], base = ((window.INV_DIVIDENDS || {}).dividends || []);
+    const del = JSON.parse(localStorage.getItem('dimelog_dividends_deleted') || '[]') || [];
+    // Dec 9 2026 fix: never mix auto with real records — drop auto rows for securities that have any real (non-auto) dividend
+    const real = new Set(base.concat(cur).filter(d => d.source !== 'sec_auto').map(d => d.security));
+    const before = cur.length; for (let i = cur.length - 1; i >= 0; i--) if (cur[i].source === 'sec_auto' && real.has(cur[i].security)) cur.splice(i, 1);
+    if (cur.length !== before) { localStorage.setItem(K, JSON.stringify(cur)); console.log('removed auto dividends duplicating real ones', before - cur.length); }
+    const have = new Set(base.concat(cur).map(d => d.security + '|' + String(d.pay_date).slice(0, 10))); let n = 0;
+    A.items.forEach(d => { const k = d.security + '|' + d.pay_date; if (real.has(d.security) || have.has(k) || (Array.isArray(del) ? del.includes(k) : del[k])) return; cur.push(Object.assign({ source: 'sec_auto' }, d)); have.add(k); n++; });
+    if (n) { localStorage.setItem(K, JSON.stringify(cur)); console.log('Fund dividends auto merged', n); }
+  } catch (e) { console.warn('div auto', e); } })();
   function allTrades() {
     const ov = loadAutoOv();
     const auto = (payload.trades || []).map(t => { const k = autoKey(t); return Object.assign({ _manual: false, _akey: k }, t, ov[k] || {}, ov[k] ? { _edited: true } : {}); });

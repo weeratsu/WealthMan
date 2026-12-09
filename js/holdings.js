@@ -98,6 +98,15 @@ DL.register('holdings', function (payload) {
   const searchEl = document.getElementById('hldSearch');
   const clsEl = document.getElementById('hldClass');
   const typeEl = document.getElementById('hldType');
+  // Dec 9 2026: hide closed (sold-out) rows option, remembered
+  const HC_KEY = 'wm_hld_hide_closed';
+  const hideClosed = () => localStorage.getItem(HC_KEY) === '1';
+  (function hcBox() { if (document.getElementById('hldHideClosed') || !countEl) return;
+    const l = document.createElement('label'); l.style.cssText = 'display:inline-flex;align-items:center;gap:6px;font-size:13px;margin-right:8px;cursor:pointer;white-space:nowrap';
+    l.innerHTML = '<input type="checkbox" id="hldHideClosed" style="width:auto;margin:0"> ซ่อนตัวที่ปิดแล้ว';
+    countEl.parentNode.insertBefore(l, countEl);
+    const cb = l.querySelector('input'); cb.checked = hideClosed();
+    cb.onchange = () => { localStorage.setItem(HC_KEY, cb.checked ? '1' : ''); render && render(); }; })();
 
   // class filter — ดึงจาก master (allClasses)
   DL.buildClassOptions(clsEl, 'All classes');
@@ -146,10 +155,13 @@ DL.register('holdings', function (payload) {
                   (haveUsd && haveThb ? ' · ' : '') +
                   (haveThb ? (plThb >= 0 ? '+' : '') + money(plThb, 0) + ' THB' : '') || '—';
     // รวมเป็นบาททั้งหมด = กำไร THB + กำไร USD แปลงบาท
-    const plAllThb = (haveThb ? plThb : 0) + (plUsdInThb != null ? plUsdInThb : 0);
+    // Dec 9 2026: THB view = market value at today's FX − cost at each trade's FX (same as Dashboard) → price + FX split
+    let mvUsdThb = 0, costUsdThb = 0; held.forEach(r => { if (r.ccy === 'USD' && r.pl_native != null) { mvUsdThb += DL.usdToThb(r.mkt_native, null) || 0; costUsdThb += r.inv_thb || 0; } });
+    const plUsdThbReal = mvUsdThb - costUsdThb, fxGain = plUsdThbReal - (plUsdInThb || 0);
+    const plAllThb = (haveThb ? plThb : 0) + (haveUsd ? plUsdThbReal : 0);
     const canAllThb = haveThb || plUsdInThb != null;
     const allThbVal = priv ? '•••••' : (canAllThb ? (plAllThb >= 0 ? '+' : '') + fmt(plAllThb, 0) : '—');
-    const fxNote = fxUsed != null ? `<div class="kpi-note" style="font-size:11px;color:var(--muted);margin-top:2px;">ใช้เรท ≈ ${fmt(fxUsed, 2)} ฿/USD</div>` : '';
+    const fxNote = fxUsed != null ? `<div class="kpi-note" style="font-size:11px;color:var(--muted);margin-top:2px;">${haveUsd && !priv ? `หุ้น US: ราคา ${(plUsdInThb||0) >= 0 ? '+' : ''}${fmt(plUsdInThb || 0, 0)} · ค่าเงิน ${fxGain >= 0 ? '+' : ''}${fmt(fxGain, 0)} · ` : ''}ใช้เรท ≈ ${fmt(fxUsed, 2)} ฿/USD</div>` : '';
     const cardN = (label, val, unit, cls, note) => `<div class="kpi"><div class="label">${label}</div><div class="value"${cls ? ` style="color:${cls}"` : ''}>${val}${unit ? ` <span class="unit">${unit}</span>` : ''}</div>${note || ''}</div>`;
     kpiEl.innerHTML =
       cardN('เงินลงทุนสุทธิ', money(totTHB, 0), 'THB', '', '<div class="kpi-note" style="font-size:11px;color:var(--muted);margin-top:2px;">เฉพาะที่ยังถืออยู่ (ไม่รวมที่ขายหมด)</div>') +
@@ -167,6 +179,7 @@ DL.register('holdings', function (payload) {
       if (fc && r.cls !== fc) return false;
       if (ft && r.type !== ft) return false;
       if (fs && r.sym !== fs) return false;
+      if (hideClosed() && !(r.units > 1e-6)) return false;
       return true;
     });
     const dir = sortDir;

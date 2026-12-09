@@ -383,3 +383,62 @@ DL.register('setup_alias', function () {});
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(mount, 350)); else setTimeout(mount, 350);
 })();
+
+/* Dec 9 2026: Settings sub-tabs + "Data sources" explainer. Groups existing cards client-side (no HTML restructure). */
+(function settingsTabs() {
+  const TABS = [
+    { k: 'src', t: '📡 แหล่งข้อมูล & ราคา' },
+    { k: 'conn', t: '🔗 เชื่อมต่อ', ids: ['sheetCfgCard'] },
+    { k: 'master', t: '🗂️ ข้อมูลหลัก', ids: ['profileCard', 'assetClassCard', 'amCard', 'aliasCard'] },
+    { k: 'rules', t: '📐 กฎ & หน่วย', ids: ['fundRulesCard', 'punitCard'] },
+    { k: 'wiz', t: '🧰 ติดตั้งครั้งแรก', wiz: true } ];
+  const KEY = 'wm_setup_tab';
+  function srcHtml() {
+    const A = (() => { try { return JSON.parse(localStorage.getItem('wm_nav_auto') || 'null'); } catch (e) { return null; } })();
+    const navAt = A && A.at ? new Date(A.at).toLocaleString('en-GB') : '— ยังไม่เคยดึง';
+    const row = (a, b, c, d, e) => `<tr><td><b>${a}</b></td><td>${b}</td><td>${c}</td><td>${d}</td><td style="color:var(--muted)">${e}</td></tr>`;
+    return `<style>#srcCard table.rpt{table-layout:fixed;width:100%}#srcCard table.rpt th,#srcCard table.rpt td{text-align:left!important;vertical-align:top;white-space:normal;font-family:var(--font)!important;line-height:1.5}#srcCard th:nth-child(1){width:20%}#srcCard th:nth-child(2){width:16%}#srcCard th:nth-child(3){width:22%}#srcCard th:nth-child(4){width:11%}</style><h2>📡 ข้อมูลแต่ละอย่างมาจากไหน</h2><div class="sub" style="margin-bottom:10px">🟢 ออโต้ = ไม่ต้องทำอะไร · 🟡 กึ่งออโต้ = กดรัน/นำเข้าไฟล์ · 🔴 กรอกเอง</div>
+      <h3 style="margin:8px 0 4px">💵 ราคา / NAV</h3><table class="rpt"><thead><tr><th>ชนิด</th><th>มาจาก</th><th>วิธี</th><th>ความถี่</th><th>หมายเหตุ</th></tr></thead><tbody>
+      ${row('กองทุนรวมไทย (Mutual Fund)', 'SEC Open API (ก.ล.ต.)', '🟢 ออโต้ — Apps Script <code>fetchNav</code>', 'ทุกวัน 09:00', 'NAV ช้ากว่าจริง 1–3 วันทำการ · ดึงล่าสุด ' + navAt + (A && A.missing && A.missing.length ? ' · <span style="color:var(--error,#d33)">หาไม่เจอ: ' + A.missing.join(', ') + '</span>' : ''))}
+      ${row('หุ้น/ETF ต่างประเทศ (Offshore)', 'Dime! Watchlist', '🔴 กรอกเอง / Price Template', 'ตามต้องการ', 'หน้า Holdings → ช่องราคา หรือ Import Excel')}
+      ${row('หุ้นไทย / VAYU1 (SET)', 'แอป Bualuang / Streaming', '🔴 กรอกเอง / Price Template', 'ตามต้องการ', 'กองทุนปิดใน SET ใช้ราคาตลาด ไม่ใช่ NAV')}
+      ${row('ทอง (Gold 96.5%)', 'Hua Seng Heng', '🔴 กรอกเอง', 'ตามต้องการ', 'ราคาต่อบาททอง (หน่วยราคา ÷15.244)')}
+      ${row('ทอง MTS (GLDOZUSD)', 'แอป Dime (Price USD)', '🔴 กรอกเอง', 'ตามต้องการ', 'ใช้ Price ไม่ใช่ Cost per oz')}
+      ${row('Crypto (BTC/ETH…)', 'Bitkub / Maxbit', '🔴 กรอกเอง (THB)', 'ตามต้องการ', '')}
+      ${row('เรท USD/THB', 'ใบยืนยัน Dime + กรอกเอง', '🟡 จาก trx อัตโนมัติ + กรอกเพิ่มที่ FX Rates', 'ทุกครั้งที่มี trx', '')}
+      </tbody></table>
+      <h3 style="margin:14px 0 4px">📋 รายการซื้อขาย / ปันผล</h3><table class="rpt"><thead><tr><th>ที่มา</th><th>ข้อมูล</th><th>วิธี</th><th>ความถี่</th><th>หมายเหตุ</th></tr></thead><tbody>
+      ${row('Dime! (หุ้น US / กองทุน)', 'ใบยืนยัน PDF ทางอีเมล', '🟡 Apps Script เซฟ PDF (ออโต้) → รัน <code>run_wealthman.bat</code>', 'เมื่อมีไฟล์ใหม่', 'ต้องใส่รหัส PDF ตอนรัน')}
+      ${row('Hua Seng Heng / MTS Gold', 'อีเมลยืนยัน', '🟡 เหมือน Dime', 'เมื่อมีไฟล์ใหม่', '')}
+      ${row('Bualuang (หุ้นไทย)', 'ไฟล์ export จากเว็บ', '🟡 Import Excel ที่ Transactions', 'ตามต้องการ', 'ปันผล: Import <code>right_benefit_*.xls</code> ที่ Dividends')}
+      ${row('Bitkub / Maxbit', 'ไฟล์ export จากเว็บ', '🟡 Import ที่ Transactions', 'ตามต้องการ', 'นำเข้าซ้ำได้ ข้ามรายการเดิม')}
+      ${row('กองทุนจาก บลจ. อื่น / ปันผล US', '—', '🔴 + Add transaction / + Add dividend', 'ตามต้องการ', '')}
+      </tbody></table>
+      <h3 style="margin:14px 0 4px">🏦 Net Worth (แอปอื่น)</h3><table class="rpt"><thead><tr><th>ที่มา</th><th>ข้อมูล</th><th>วิธี</th><th>ความถี่</th><th>หมายเหตุ</th></tr></thead><tbody>
+      ${row('CashMan', 'เงินฝาก · PVD · ประกันสังคม · หนี้ · บัตร · รถ', '🟢 ออโต้', 'เปิดหน้า Net Worth (≥10 นาที)', 'แก้ข้อมูลใน CashMan')}
+      ${row('LoanMan', 'เงินให้ยืม', '🟢 ออโต้', 'เหมือนกัน', '')}
+      ${row('IPF', 'ประกัน: เวนคืน · ปันผล · เงินคืน', '🟢 ออโต้ (ลูกค้าที่ติ๊ก "แสดงใน LegacyMan")', 'เหมือนกัน', 'แก้ในหน้าลูกค้า IPF')}
+      ${row('กรอกเอง', 'บ้าน · ที่ดิน · มูลค่ารถ · ทองเก็บเอง', '🔴 หน้า Net Worth', 'ตามต้องการ', '')}
+      </tbody></table>`;
+  }
+  function mount() {
+    const host = document.getElementById('panel-setup'); if (!host || document.getElementById('setTabs')) return;
+    const top = host.querySelector('.top'); if (top) { const h = top.querySelector('h1'); if (h) h.textContent = 'Settings'; }
+    const sub = host.querySelector(':scope > .sub'); if (sub) sub.style.display = 'none';
+    const bar = document.createElement('div'); bar.id = 'setTabs'; bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 14px';
+    (top || host.firstChild).after(bar);
+    const src = document.createElement('div'); src.className = 'card'; src.id = 'srcCard'; bar.after(src);
+    const wiz = [host.querySelector('#wzSteps'), host.querySelector('#wzSteps') && host.querySelector('#wzSteps').nextElementSibling].filter(Boolean);
+    const wzNav = host.querySelector('#wzBack') && host.querySelector('#wzBack').closest('div'); if (wzNav && !wiz.includes(wzNav)) wiz.push(wzNav);
+    const show = k => { localStorage.setItem(KEY, k); const T = TABS.find(x => x.k === k) || TABS[0];
+      bar.querySelectorAll('button').forEach(b => { const on = b.dataset.k === T.k; b.style.cssText = 'height:34px;padding:0 14px;border-radius:17px;font-size:13px;cursor:pointer;border:1px solid var(--primary);' + (on ? 'background:var(--primary);color:#fff' : 'background:transparent;color:var(--primary)'); });
+      const allIds = [].concat(...TABS.map(x => x.ids || []));
+      allIds.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = (T.ids || []).includes(id) ? '' : 'none'; });
+      wiz.forEach(el => el.style.display = T.wiz ? '' : 'none');
+      src.style.display = T.k === 'src' ? '' : 'none'; if (T.k === 'src') src.innerHTML = srcHtml(); };
+    bar.innerHTML = TABS.map(t => `<button data-k="${t.k}">${t.t}</button>`).join('');
+    bar.querySelectorAll('button').forEach(b => b.onclick = () => show(b.dataset.k));
+    show(localStorage.getItem(KEY) || 'src');
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(mount, 600)); else setTimeout(mount, 600);
+})();

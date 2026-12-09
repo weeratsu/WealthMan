@@ -167,7 +167,7 @@ DL.register('dividends', function (payload) {
     let card = document.getElementById('divChartCard');
     if (!card) {
       card = document.createElement('div'); card.className = 'card'; card.id = 'divChartCard';
-      card.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">ปันผลรายเดือน (THB สุทธิ)</h2><div id="divChartYears" class="filters" style="margin:0"></div></div><div id="divChart" style="height:280px"></div>';
+      card.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">ปันผลรายเดือน (THB สุทธิ)</h2><div style="display:flex;gap:6px;align-items:center"><span id="divMode"></span><div id="divChartYears" class="filters" style="margin:0"></div></div></div><div id="divChart" style="height:280px"></div>';
       kpiEl.parentNode.insertBefore(card, kpiEl.nextSibling);
     }
     const fcl = clsEl ? clsEl.value : '', ft = typeEl ? typeEl.value : '', fs = secEl.value;
@@ -184,8 +184,17 @@ DL.register('dividends', function (payload) {
       ['All:all','None:none','3Y:3','5Y:5'].map(s => { const [l, v] = s.split(':'); return `<button class="btn secondary" data-yq="${v}" style="padding:2px 8px;font-size:11px">${l}</button>`; }).join('');
     box.onclick = e => { const q = e.target.dataset.yq; if (!q) return;
       const s = q === 'all' ? years : q === 'none' ? [] : years.slice(-(+q));
-      localStorage.setItem(DCK, JSON.stringify(s)); renderDivChart(); };
-    box.onchange = () => { const s = [...box.querySelectorAll('input:checked')].map(i => i.dataset.y); localStorage.setItem(DCK, JSON.stringify(s)); renderDivChart(); };
+      localStorage.setItem(DCK, JSON.stringify(s)); render(); };
+    box.onchange = () => { const s = [...box.querySelectorAll('input:checked')].map(i => i.dataset.y); localStorage.setItem(DCK, JSON.stringify(s)); render(); };
+    const MODE = localStorage.getItem('wm_div_chart_mode') || 'm', md = document.getElementById('divMode');
+    md.innerHTML = [['m', 'รายเดือน'], ['y', 'รายปี']].map(([k, l]) => `<button data-md="${k}" style="height:28px;padding:0 12px;border-radius:14px;font-size:12px;cursor:pointer;border:1px solid var(--primary);${MODE === k ? 'background:var(--primary);color:#fff' : 'background:transparent;color:var(--primary)'}">${l}</button>`).join(' ');
+    md.onclick = e => { const k = e.target.dataset.md; if (!k) return; localStorage.setItem('wm_div_chart_mode', k); render(); };
+    card.querySelector('h2').textContent = MODE === 'y' ? 'ปันผลรายปี (THB สุทธิ)' : 'ปันผลรายเดือน (THB สุทธิ)';
+    if (MODE === 'y') { const priv = DL.isPrivate(), ys = sel.slice().sort(), tot = ys.map(y => +M[y].reduce((a, b) => a + b, 0).toFixed(2));
+      Highcharts.chart('divChart', { chart: { backgroundColor: 'transparent' }, title: { text: null }, credits: { enabled: false }, legend: { enabled: false },
+        xAxis: { categories: ys }, yAxis: { title: { text: null }, labels: { enabled: !priv } }, tooltip: { valueDecimals: 2, valueSuffix: ' ฿', enabled: !priv },
+        plotOptions: { column: { borderRadius: 3, dataLabels: { enabled: !priv, format: '{y:,.0f}' } } },
+        series: [{ type: 'column', name: 'ปันผลสุทธิ', data: tot, color: 'var(--primary)' }] }); return; }
     const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     const avg = mon.map((_, i) => sel.length ? +(sel.reduce((s, y) => s + M[y][i], 0) / sel.length).toFixed(2) : 0);
     const priv = DL.isPrivate();
@@ -201,8 +210,12 @@ DL.register('dividends', function (payload) {
 
   function render() {
     const list = current();
-    kpis(list);
     renderDivChart();
+    let _sy; try { _sy = JSON.parse(localStorage.getItem(DCK) || 'null'); } catch (e) {}
+    const _kl = Array.isArray(_sy) ? list.filter(r => _sy.includes(String(r.pay_date || '').slice(0, 4))) : list;
+    kpis(_kl);
+    const _kn = document.getElementById('divKpiNote'); if (_kn) _kn.remove();
+    if (Array.isArray(_sy)) { const n = document.createElement('div'); n.id = 'divKpiNote'; n.style.cssText = 'font-size:11px;color:var(--muted);margin:-4px 0 8px'; n.textContent = 'การ์ดคำนวณตามปีที่เลือกในกราฟ: ' + (_sy.length ? _sy.slice().sort().join(', ') : '— ไม่ได้เลือกปี'); kpiEl.after(n); }
     countEl.textContent = `${list.length} รายการ`;
     body.innerHTML = list.map(r => {
       const netThb = r.ccy === 'USD' ? toThb(r.net, r) : null;

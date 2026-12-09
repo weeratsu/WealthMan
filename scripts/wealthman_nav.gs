@@ -33,7 +33,7 @@ function heldFunds_() {
   var ss = SpreadsheetApp.getActive(), tr = ss.getSheetByName('Trades').getDataRange().getValues(), h = tr.shift(), c = function (n) { return h.indexOf(n); };
   var OUT = /^(SELL|SEL|RED|SWO)/i, u = {}, add = function (s, ty, un) { s = String(s || '').trim(); if (s) u[s] = (u[s] || 0) + (OUT.test(ty || '') ? -1 : 1) * (+un || 0); };
   tr.forEach(function (r) { if (r[c('deleted')] === 'Y' || /^SET$/i.test(String(r[c('exchange')] || '')) || !/mutual_fund/.test(r[c('asset_class')]) || String(r[c('ccy')] || 'THB') !== 'THB') return; add(r[c('security')], r[c('type')], r[c('units')]); });
-  try { var st = ss.getSheetByName('Settings').getDataRange().getValues().filter(function (r) { return /^wm_manual_trx(#\d+)?$/.test(r[0]); })
+  if (false) try { var st = ss.getSheetByName('Settings').getDataRange().getValues().filter(function (r) { return /^wm_manual_trx(#\d+)?$/.test(r[0]); })
       .sort(function (a, b) { return (+String(a[0]).split('#')[1] || 0) - (+String(b[0]).split('#')[1] || 0); });
     if (st.length) JSON.parse(st.map(function (r) { return String(r[1]); }).join('')).forEach(function (t) { if (t.asset_class === 'mutual_fund' && !/^SET$/i.test(t.exchange || '') && (t.ccy || 'THB') === 'THB') add(t.security, t.type, t.units); }); } catch (e) { Logger.log('manual trx: ' + e); }
   return Object.keys(u).filter(function (s) { return u[s] > 1e-6 && !/^VAYU/i.test(s); });   // listed closed-end funds (VAYU1) = SET market price, not NAV
@@ -61,10 +61,42 @@ function fetchNav(forceMap) {
   });
   Logger.log('found ' + Object.keys(got).length + ': ' + JSON.stringify(got));
   Logger.log('NOT found (' + miss.length + '): ' + miss.join(', '));
+  try { if (new Date().getDay() === 1) fetchFundDividends(); } catch (e) { Logger.log('div: ' + e); }   // weekly (Mon) with the daily NAV run
   upsert_('Settings', [{ key: 'wm_nav_auto', json: JSON.stringify({ at: new Date().toISOString(), nav: got, missing: miss }) }]);
 }
 function refreshProjMap() { fetchNav(true); }
 function createNavTrigger() {
   ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'fetchNav'; }).forEach(function (t) { ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('fetchNav').timeBased().everyDays(1).atHour(9).inTimezone('Asia/Bangkok').create();
+}
+
+/* Dec 9 2026: fund dividends from SEC /v2/fund/daily-info/dividend-history -> Settings 'wm_div_auto' (app merges into Dividends, estimate).
+ * Amount = per-unit dividend x units held on XD/book-close date (from Trades + manual trx). Thai fund dividend WHT 10% assumed. */
+function lotsByFund_() {
+  var ss = SpreadsheetApp.getActive(), tr = ss.getSheetByName('Trades').getDataRange().getValues(), h = tr.shift(), c = function (n) { return h.indexOf(n); };
+  var OUT = /^(SELL|SEL|RED|SWO)/i, L = {}, add = function (s, ty, un, d) { s = String(s || '').trim(); if (!s || !d) return; (L[s] = L[s] || []).push({ d: String(d).slice(0, 10), u: (OUT.test(ty || '') ? -1 : 1) * (+un || 0) }); };
+  tr.forEach(function (r) { if (r[c('deleted')] === 'Y' || !/mutual_fund/.test(r[c('asset_class')])) return; var d = r[c('iso_date')]; add(r[c('security')], r[c('type')], r[c('units')], d instanceof Date ? Utilities.formatDate(d, 'Asia/Bangkok', 'yyyy-MM-dd') : d); });
+  if (false) try { var st = ss.getSheetByName('Settings').getDataRange().getValues().filter(function (r) { return /^wm_manual_trx(#\d+)?$/.test(r[0]); }).sort(function (a, b) { return (+String(a[0]).split('#')[1] || 0) - (+String(b[0]).split('#')[1] || 0); });
+    if (st.length) JSON.parse(st.map(function (r) { return String(r[1]); }).join('')).forEach(function (t) { if (t.asset_class === 'mutual_fund') add(t.security, t.type, t.units, t.effective_date || t.iso_date); }); } catch (e) {}
+  return L;
+}
+function pick_(o, re) { var k = Object.keys(o).filter(function (k) { return re.test(k) && o[k] != null && o[k] !== ''; })[0]; return k ? o[k] : null; }
+function fetchFundDividends() {
+  var P = PropertiesService.getScriptProperties(), key = P.getProperty('SEC_KEY'); if (!key) throw new Error('missing SEC_KEY');
+  var map = projMap_(key, false), L = lotsByFund_(), out = [], tz = 'Asia/Bangkok', sample = null;
+  var d0 = '2015-01-01', d1 = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  Object.keys(L).forEach(function (s) {
+    var first = L[s].map(function (l) { return l.d; }).sort()[0], id = map[norm_(s)] || map[norm_(s).replace(/(\(.*\)|-[A-Z]{1,3})$/, '')]; if (!id) return;
+    var j; try { j = secGet_('/v2/fund/daily-info/dividend-history?page_size=100&proj_id=' + encodeURIComponent(id), key); } catch (e) { Logger.log(s + ' ' + e); return; }
+    (j.items || []).forEach(function (it) { if (!sample) sample = it;
+      var cnf = function (o) { return norm_(o.class_abbr_name || o.fund_class_name); }, cn = cnf(it), hasMine = (j.items || []).some(function (y) { return cnf(y) === norm_(s); }); if (cn && cn !== norm_(s) && (hasMine || (j.items || []).some(function (y) { return cnf(y) && cnf(y) !== cn; }))) return;
+      var ps = +pick_(it, /(dividend|div).*(val|rate|amt|per)/i) || 0, xd = String(it.book_close_date || pick_(it, /(xd|book|close|record)/i) || '').slice(0, 10), pay = String(it.dividend_date || pick_(it, /pay/i) || xd).slice(0, 10);
+      if (!ps || !xd || xd < first) return;
+      var units = L[s].filter(function (l) { return l.d < xd; }).reduce(function (a, l) { return a + l.u; }, 0); if (units <= 1e-6) return;
+      var gross = Math.round(ps * units * 100) / 100, wht = Math.round(gross * 0.10 * 100) / 100;
+      out.push({ security: s, pay_date: pay, record_date: xd, per_share: ps, units: Math.round(units * 1e4) / 1e4, ccy: 'THB', gross: gross, wht: wht, fee: 0, net: Math.round((gross - wht) * 100) / 100, note: 'SEC API (ประมาณ: ' + ps + ' × ' + Math.round(units * 1e4) / 1e4 + ' หน่วย · WHT 10%)' }); });
+    Utilities.sleep(70); });
+  Logger.log('sample fields=' + (sample ? JSON.stringify(sample) : '-'));
+  Logger.log('dividends found ' + out.length + ': ' + JSON.stringify(out.map(function (o) { return o.security + ' ' + o.pay_date + ' ' + o.gross; })));
+  upsert_('Settings', [{ key: 'wm_div_auto', json: JSON.stringify({ at: new Date().toISOString(), items: out }) }]);
 }
