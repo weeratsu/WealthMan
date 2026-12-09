@@ -344,3 +344,42 @@ DL.register('setup', function () {
 
   paint();
 });
+
+/* Dec 9 2026: Security rename / merge card (old name -> current name) */
+DL.register('setup_alias', function () {});
+(function aliasCard() {
+  function mount() {
+    const host = document.getElementById('panel-setup'); if (!host || document.getElementById('aliasCard')) return;
+    const card = document.createElement('div'); card.className = 'card'; card.id = 'aliasCard'; card.style.marginTop = '14px'; host.appendChild(card);
+    const draw = () => { const M = DL.loadAlias(), secs = [...new Set(DL.allTrades().map(t => t._orig_sec || t.security).filter(Boolean))].sort();
+      const inp = 'height:34px;box-sizing:border-box;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;width:100%';
+      card.innerHTML = `<h2>🔀 รวม / เปลี่ยนชื่อหลักทรัพย์</h2><div class="sub" style="margin-bottom:8px">ใช้เมื่อกองทุน/หุ้นเปลี่ยนชื่อ (เช่น ASP-S&P500 → ASP-S&P500-A) · ทุกหน้าจะนับเป็นตัวเดียวกัน · ข้อมูลเดิมไม่ถูกแก้ ลบ mapping แล้วกลับเหมือนเดิม</div>
+        <table class="rpt"><thead><tr><th>ชื่อเดิม</th><th>→ ใช้ชื่อ</th><th></th></tr></thead><tbody>${Object.entries(M).map(([a, b]) => `<tr><td>${a}</td><td><b>${b}</b></td><td style="text-align:right"><button class="btn" data-x="${a.replace(/"/g, '&quot;')}">🗑</button></td></tr>`).join('') || '<tr><td colspan="3" style="color:var(--muted)">ยังไม่มี</td></tr>'}</tbody></table>
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) max-content;gap:8px;margin-top:10px"><input id="alFrom" list="alList" style="${inp}" placeholder="ชื่อเดิม เช่น ASP-S&P500"><input id="alTo" list="alList" style="${inp}" placeholder="ชื่อปัจจุบัน เช่น ASP-S&P500-A"><button class="btn" id="alAdd" style="height:34px">➕ รวม</button></div>
+        <datalist id="alList">${secs.map(x => `<option value="${x.replace(/"/g, '&quot;')}">`).join('')}</datalist>`;
+      card.querySelector('#alAdd').onclick = () => { const a = card.querySelector('#alFrom').value.trim(), b = card.querySelector('#alTo').value.trim();
+        if (!a || !b || a === b) { DL.toast('ใส่ชื่อเดิมและชื่อใหม่ให้ต่างกัน', 'err'); return; } const M2 = DL.loadAlias(); Object.keys(M2).forEach(k => { if (M2[k] === a) M2[k] = b; }); M2[a] = b; DL.saveAlias(M2);
+        DL.refreshAll && DL.refreshAll(); draw(); DL.toast('รวม ' + a + ' → ' + b + ' แล้ว'); };
+      card.querySelectorAll('[data-x]').forEach(x => x.onclick = () => { const M2 = DL.loadAlias(); delete M2[x.dataset.x]; DL.saveAlias(M2); DL.refreshAll && DL.refreshAll(); draw(); }); };
+    draw();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(mount, 300)); else setTimeout(mount, 300);
+})();
+
+/* Dec 9 2026: Sheet connection card (for GitHub Pages / mobile — saved in this browser only, key 'wmcfg_sheet' is NOT synced) */
+(function sheetCfgCard() {
+  function mount() {
+    const host = document.getElementById('panel-setup'); if (!host || document.getElementById('sheetCfgCard')) return;
+    const card = document.createElement('div'); card.className = 'card'; card.id = 'sheetCfgCard'; card.style.marginTop = '14px'; host.appendChild(card);
+    let cur = {}; try { cur = JSON.parse(localStorage.getItem('wmcfg_sheet') || '{}') || {}; } catch (e) {}
+    const fromFile = !!(window.WM_SHEET && window.WM_SHEET.endpoint) && !cur.endpoint;
+    const inp = 'height:34px;box-sizing:border-box;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;width:100%';
+    card.innerHTML = `<h2>🔗 เชื่อม Google Sheet (เครื่องนี้)</h2><div class="sub" style="margin-bottom:8px">${fromFile ? '✅ ใช้ค่าจากไฟล์ js/config-sheet.js อยู่แล้ว — ไม่ต้องกรอก' : 'ใช้เมื่อเปิดจาก GitHub Pages / มือถือ · เก็บไว้ในเบราว์เซอร์นี้เท่านั้น ไม่ขึ้น GitHub · ดูค่าได้จากไฟล์ js/config-sheet.js บนเครื่อง PC'}</div>
+      <div style="display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) max-content max-content;gap:8px"><input id="scE" style="${inp}" placeholder="Endpoint (https://script.google.com/macros/s/…/exec)" value="${cur.endpoint || ''}"><input id="scT" type="password" style="${inp}" placeholder="Token" value="${cur.token || ''}"><button class="btn" id="scSave" style="height:34px">💾 บันทึก</button><button class="btn" id="scClr" style="height:34px">ล้าง</button></div>`;
+    card.querySelector('#scSave').onclick = () => { const e = card.querySelector('#scE').value.trim(), t = card.querySelector('#scT').value.trim();
+      if (!/^https:\/\/script\.google\.com\//.test(e) || !t) { DL.toast('ใส่ endpoint (script.google.com) และ token', 'err'); return; }
+      localStorage.setItem('wmcfg_sheet', JSON.stringify({ endpoint: e, token: t })); DL.toast('บันทึกแล้ว · กำลังโหลดใหม่เพื่อดึงข้อมูลจาก Sheet'); setTimeout(() => location.reload(), 800); };
+    card.querySelector('#scClr').onclick = () => { localStorage.removeItem('wmcfg_sheet'); DL.toast('ล้างแล้ว'); setTimeout(() => location.reload(), 600); };
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(mount, 350)); else setTimeout(mount, 350);
+})();

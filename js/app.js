@@ -281,12 +281,25 @@ window.DL = (function () {
   function autoKey(t) { return (t.txn_id || '') + '|' + (t.order_no || '') + '|' + (t.iso_date || ''); }
   function loadAutoOv() { try { return JSON.parse(localStorage.getItem(AUTO_OV_KEY) || '{}') || {}; } catch (e) { return {}; } }
   function saveAutoOv(m) { try { localStorage.setItem(AUTO_OV_KEY, JSON.stringify(m || {})); } catch (e) {} }
+  // Dec 9 2026: merge SEC NAV auto-fetch (Settings wm_nav_auto, written by Apps Script fetchNav) into prices — only when newer than what's stored
+  (function mergeNavAuto() { try {
+    const A = JSON.parse(localStorage.getItem('wm_nav_auto') || 'null'); if (!A || !A.nav) return;
+    const P = JSON.parse(localStorage.getItem('dimelog_prices') || '{}') || {}, D = JSON.parse(localStorage.getItem('dimelog_price_dates') || '{}') || {};
+    const AL = JSON.parse(localStorage.getItem('dimelog_sec_alias') || '{}') || {}; let n = 0;
+    Object.entries(A.nav).forEach(([s, v]) => { [s].concat(Object.keys(AL).filter(k => AL[k] === s)).forEach(k => {
+      if (!v || !+v.nav || (D[k] && D[k] >= v.date)) return; P[k] = +v.nav; D[k] = v.date; n++; }); });
+    if (n) { localStorage.setItem('dimelog_prices', JSON.stringify(P)); localStorage.setItem('dimelog_price_dates', JSON.stringify(D)); console.log('NAV auto merged', n); }
+  } catch (e) { console.warn('nav auto', e); } })();
   function allTrades() {
     const ov = loadAutoOv();
     const auto = (payload.trades || []).map(t => { const k = autoKey(t); return Object.assign({ _manual: false, _akey: k }, t, ov[k] || {}, ov[k] ? { _edited: true } : {}); });
     const manual = loadManual().map(t => Object.assign({ _manual: true }, t));
-    return auto.concat(manual);
+    const AL = loadAlias();   // Dec 9 2026: security rename/merge (old name -> current name), display-only, raw data untouched
+    return auto.concat(manual).map(t => AL[t.security] ? Object.assign({}, t, { security: AL[t.security], _orig_sec: t.security }) : t);
   }
+  const ALIAS_KEY = 'dimelog_sec_alias';
+  function loadAlias() { try { return JSON.parse(localStorage.getItem(ALIAS_KEY) || '{}') || {}; } catch (e) { return {}; } }
+  function saveAlias(m) { localStorage.setItem(ALIAS_KEY, JSON.stringify(m || {})); }
 
   // ---------- Asset Manager (AM) master — id-based (immutable id + mutable name) ----------
   // หลักการ user-locked: อ้างอิงด้วย id คงที่ (am<N>) ไม่ใช่ชื่อ → แก้ชื่อไม่กระทบ trx
@@ -538,7 +551,7 @@ window.DL = (function () {
     }
   }
 
-  return { C, smatch, loadAutoOv, saveAutoOv, toast, suggest, combo, fmt, money, dmy, isBuy, isSell, clsLabel, buildClassOptions, loadClasses, saveClasses, resetClasses, allClasses, DEFAULT_CLASSES, register, show, refreshAll, setPayload, init,
+  return { loadAlias, saveAlias, C, smatch, loadAutoOv, saveAutoOv, toast, suggest, combo, fmt, money, dmy, isBuy, isSell, clsLabel, buildClassOptions, loadClasses, saveClasses, resetClasses, allClasses, DEFAULT_CLASSES, register, show, refreshAll, setPayload, init,
            SEC_TYPES, DEFAULT_TYPES, loadTypes, saveTypes, typeOf, userTypeOf, setType, allTypes, typeIsSellable, sellableByType,
            isPrivate, setPrivate, togglePrivacy,
            loadFx, saveFx, fxRate, usdToThb, thbSuffix,
