@@ -167,7 +167,7 @@ DL.register('dividends', function (payload) {
     let card = document.getElementById('divChartCard');
     if (!card) {
       card = document.createElement('div'); card.className = 'card'; card.id = 'divChartCard';
-      card.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">ปันผลรายเดือน (THB สุทธิ)</h2><div style="display:flex;gap:6px;align-items:center"><span id="divMode"></span><div id="divChartYears" class="filters" style="margin:0"></div></div></div><div id="divChart" style="height:280px"></div>';
+      card.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">ปันผลรายเดือน (THB สุทธิ)</h2><span id="divMode" style="display:inline-flex;gap:4px"></span></div><div id="divChartYears" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0 4px"></div><div id="divChart" style="height:280px"></div>';
       kpiEl.parentNode.insertBefore(card, kpiEl.nextSibling);
     }
     const fcl = clsEl ? clsEl.value : '', ft = typeEl ? typeEl.value : '', fs = secEl.value;
@@ -180,8 +180,9 @@ DL.register('dividends', function (payload) {
     if (!Array.isArray(sel)) sel = years.slice(-2);
     sel = sel.filter(y => years.includes(y));
     const box = document.getElementById('divChartYears');
-    box.innerHTML = years.map(y => `<label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer"><input type="checkbox" data-y="${y}"${sel.includes(y) ? ' checked' : ''}>${y}</label>`).join('') +
-      ['All:all','None:none','3Y:3','5Y:5'].map(s => { const [l, v] = s.split(':'); return `<button class="btn secondary" data-yq="${v}" style="padding:2px 8px;font-size:11px">${l}</button>`; }).join('');
+    box.innerHTML = ['All:all','3Y:3','5Y:5','None:none'].map(s => { const [l, v] = s.split(':'); return `<button data-yq="${v}" style="height:26px;padding:0 10px;border-radius:13px;font-size:11px;cursor:pointer;border:1px solid var(--border);background:var(--surface);color:var(--text2)">${l}</button>`; }).join('') +
+      '<span style="width:1px;height:18px;background:var(--border);margin:0 4px"></span>' +
+      years.map(y => { const on = sel.includes(y); return `<label style="display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:13px;font-size:12px;cursor:pointer;border:1px solid var(--primary);${on ? 'background:var(--primary);color:#fff' : 'color:var(--primary)'}"><input type="checkbox" data-y="${y}"${on ? ' checked' : ''} style="display:none">${y}</label>`; }).join('');
     box.onclick = e => { const q = e.target.dataset.yq; if (!q) return;
       const s = q === 'all' ? years : q === 'none' ? [] : years.slice(-(+q));
       localStorage.setItem(DCK, JSON.stringify(s)); render(); };
@@ -228,8 +229,7 @@ DL.register('dividends', function (payload) {
       <td style="color:var(--success)">${money(r.gross, 2)}</td>
       <td>${r.wht != null ? '−' + money(r.wht, 2) : '—'}</td>
       <td><b>${money(r.net, 2)}</b>${sfx}</td>
-      <td style="font-family:var(--font)">${r.record_date ? dmy(r.record_date) : '—'}</td>
-      <td style="font-family:var(--font)">${r.effective_date ? dmy(r.effective_date) : '—'}</td>
+      <td style="font-family:var(--font)">${(r.record_date || r.effective_date) ? dmy(r.record_date || r.effective_date) : '—'}</td>
       <td style="white-space:nowrap"><button class="btn secondary" data-edit="${keyOf(r)}" style="padding:1px 7px;font-size:12px">✏️</button> <button class="btn secondary" data-del="${keyOf(r)}" style="padding:1px 7px;font-size:12px">🗑️</button></td>
     </tr>`;
     }).join('');

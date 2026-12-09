@@ -292,15 +292,22 @@ window.DL = (function () {
   } catch (e) { console.warn('nav auto', e); } })();
   // Dec 9 2026: merge SEC fund dividends (Settings wm_div_auto) into imported dividends — add only if no record for security+pay_date
   (function mergeDivAuto() { try {
+    const isAuto = d => d && (d.source === 'sec_auto' || /^SEC API/.test(String(d.note || '')));
     const A = JSON.parse(localStorage.getItem('wm_div_auto') || 'null'); if (!A || !A.items || !A.items.length) return;
     const K = 'dimelog_dividends_import', cur = JSON.parse(localStorage.getItem(K) || '[]') || [], base = ((window.INV_DIVIDENDS || {}).dividends || []);
     const del = JSON.parse(localStorage.getItem('dimelog_dividends_deleted') || '[]') || [];
     // Dec 9 2026 fix: never mix auto with real records — drop auto rows for securities that have any real (non-auto) dividend
-    const real = new Set(base.concat(cur).filter(d => d.source !== 'sec_auto').map(d => d.security));
-    const before = cur.length; for (let i = cur.length - 1; i >= 0; i--) if (cur[i].source === 'sec_auto' && real.has(cur[i].security)) cur.splice(i, 1);
+    const real = new Set(base.concat(cur).filter(d => !isAuto(d)).map(d => d.security));
+    // Dec 9 2026 fix: auto rows are rebuilt from the latest wm_div_auto every load (old wrong rows from earlier runs are dropped)
+    const keep = new Set(A.items.map(d => d.security + '|' + d.pay_date));
+    const b0 = cur.length; for (let i = cur.length - 1; i >= 0; i--) if (isAuto(cur[i]) && !keep.has(cur[i].security + '|' + String(cur[i].pay_date).slice(0, 10))) cur.splice(i, 1);
+    if (cur.length !== b0) { localStorage.setItem(K, JSON.stringify(cur)); console.log('removed stale auto dividends', b0 - cur.length); }
+    const before = cur.length; for (let i = cur.length - 1; i >= 0; i--) if (isAuto(cur[i]) && real.has(cur[i].security) && base.concat(cur).some(x => !isAuto(x) && x.security === cur[i].security && Math.abs(Date.parse(String(x.pay_date).slice(0, 10)) - Date.parse(cur[i].pay_date)) < 20 * 864e5)) cur.splice(i, 1);
     if (cur.length !== before) { localStorage.setItem(K, JSON.stringify(cur)); console.log('removed auto dividends duplicating real ones', before - cur.length); }
     const have = new Set(base.concat(cur).map(d => d.security + '|' + String(d.pay_date).slice(0, 10))); let n = 0;
-    A.items.forEach(d => { const k = d.security + '|' + d.pay_date; if (real.has(d.security) || have.has(k) || (Array.isArray(del) ? del.includes(k) : del[k])) return; cur.push(Object.assign({ source: 'sec_auto' }, d)); have.add(k); n++; });
+    const rd = {}; base.concat(cur).filter(x => !isAuto(x)).forEach(x => { (rd[x.security] = rd[x.security] || []).push(Date.parse(String(x.pay_date).slice(0, 10))); });
+    const near = d => (rd[d.security] || []).some(t => Math.abs(t - Date.parse(d.pay_date)) < 20 * 864e5);
+    A.items.forEach(d => { const k = d.security + '|' + d.pay_date; if (near(d) || have.has(k) || (Array.isArray(del) ? del.includes(k) : del[k])) return; cur.push(Object.assign({ source: 'sec_auto' }, d)); have.add(k); n++; });
     if (n) { localStorage.setItem(K, JSON.stringify(cur)); console.log('Fund dividends auto merged', n); }
   } catch (e) { console.warn('div auto', e); } })();
   function allTrades() {

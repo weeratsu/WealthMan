@@ -11,6 +11,7 @@
  */
 (function () {
   var OLD = 'dimelog_', NEW = 'wm_', STAMP = 'wm__stamp:', SKIP = { 'wm_privacy': 1, 'wm_div_chart_years': 1, 'wm_fx_chart_opt': 1, 'wm_sb_off': 1 };
+  var RO = { 'wm_nav_auto': 1, 'wm_div_auto': 1 };   // Dec 9 2026: written by Apps Script only — never push from browser (stale copy overwrote fresh script output)
   var P = Storage.prototype, g = P.getItem, s = P.setItem, r = P.removeItem;
   var map = function (k) { return (typeof k === 'string' && k.indexOf(OLD) === 0) ? NEW + k.slice(OLD.length) : k; };
   var cfg = window.WM_SHEET || null, timer = null, busy = false, last = { push: null, pull: null, err: null };
@@ -59,7 +60,7 @@
     var settings = [];
     for (var i = 0; i < localStorage.length; i++) {
       var k = localStorage.key(i);
-      if (k && k.indexOf(NEW) === 0 && k.indexOf(STAMP) !== 0 && k.indexOf('wm__prev:') !== 0 && !SKIP[k])
+      if (k && k.indexOf(NEW) === 0 && k.indexOf(STAMP) !== 0 && k.indexOf('wm__prev:') !== 0 && !SKIP[k] && !RO[k])
         settings.push({ key: k, json: g.call(localStorage, k), updated_at: g.call(localStorage, STAMP + k) || '' });
     }
     var trades = [], seen = {};
@@ -150,6 +151,7 @@
       sheetKeys = rows.length;
       rows.forEach(function (o) {
         if (!o.key || String(o.key).indexOf(NEW) !== 0) return;
+        if (RO[o.key]) { if (g.call(localStorage, o.key) !== String(o.json)) { s.call(localStorage, o.key, String(o.json)); n++; } return; }   // Dec 9 2026: script-written keys = Sheet always wins
         var mine = g.call(localStorage, STAMP + o.key) || '';
         if (String(o.updated_at || '') > mine && g.call(localStorage, o.key) !== String(o.json)) {
           // v3 SAFETY: keep this browser's previous value before overwriting (restore: wmSheet.restorePrev())
