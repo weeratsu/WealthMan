@@ -39,6 +39,7 @@ function heldFunds_() {
   return Object.keys(u).filter(function (s) { return u[s] > 1e-6 && !/^VAYU/i.test(s); });   // listed closed-end funds (VAYU1) = SET market price, not NAV
 }
 function fetchNav(forceMap) {
+  cleanAutoParts_();
   var P = PropertiesService.getScriptProperties(), key = P.getProperty('SEC_KEY'); if (!key) throw new Error('missing SEC_KEY');
   var alias = {}; try { alias = JSON.parse(P.getProperty('SEC_ALIAS') || '{}'); } catch (e) {}
   try { var ar = SpreadsheetApp.getActive().getSheetByName('Settings').getDataRange().getValues().filter(function (r) { return r[0] === 'wm_sec_alias'; })[0]; if (ar) { var am = JSON.parse(String(ar[1])); Object.keys(am).forEach(function (k) { if (!alias[k]) alias[k] = am[k]; }); } } catch (e) {}   // WealthMan Settings rename map
@@ -61,7 +62,7 @@ function fetchNav(forceMap) {
   });
   Logger.log('found ' + Object.keys(got).length + ': ' + JSON.stringify(got));
   Logger.log('NOT found (' + miss.length + '): ' + miss.join(', '));
-  try { if (new Date().getDay() === 1) fetchFundDividends(); } catch (e) { Logger.log('div: ' + e); }   // weekly (Mon) with the daily NAV run
+  try { if (new Date().getDay() === 1) fetchFundDividends(); } catch (e) { Logger.log('div: ' + e); }   // weekly (Mon) -> pending list in app
   upsert_('Settings', [{ key: 'wm_nav_auto', json: JSON.stringify({ at: new Date().toISOString(), nav: got, missing: miss }) }]);
 }
 function refreshProjMap() { fetchNav(true); }
@@ -82,6 +83,7 @@ function lotsByFund_() {
 }
 function pick_(o, re) { var k = Object.keys(o).filter(function (k) { return re.test(k) && o[k] != null && o[k] !== ''; })[0]; return k ? o[k] : null; }
 function fetchFundDividends() {
+  cleanAutoParts_();
   var P = PropertiesService.getScriptProperties(), key = P.getProperty('SEC_KEY'); if (!key) throw new Error('missing SEC_KEY');
   var map = projMap_(key, false), L = lotsByFund_(), out = [], tz = 'Asia/Bangkok', sample = null;
   var d0 = '2015-01-01', d1 = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
@@ -99,4 +101,11 @@ function fetchFundDividends() {
   Logger.log('sample fields=' + (sample ? JSON.stringify(sample) : '-'));
   Logger.log('dividends found ' + out.length + ': ' + JSON.stringify(out.map(function (o) { return o.security + ' ' + o.pay_date + ' ' + o.gross; })));
   upsert_('Settings', [{ key: 'wm_div_auto', json: JSON.stringify({ at: new Date().toISOString(), items: out }) }]);
+}
+
+/* Dec 9 2026: remove stale split rows (wm_div_auto#N / wm_nav_auto#N) pushed by old browser code — they shadowed fresh script output */
+function cleanAutoParts_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName('Settings'), v = sh.getDataRange().getValues(), n = 0;
+  for (var i = v.length - 1; i >= 1; i--) if (/^wm_(div|nav)_auto#\d+$/.test(String(v[i][0]))) { sh.deleteRow(i + 1); n++; }
+  Logger.log('removed stale parts: ' + n);
 }

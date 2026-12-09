@@ -209,7 +209,35 @@ DL.register('dividends', function (payload) {
     });
   }
 
+  // Dec 9 2026: SEC auto dividends = PENDING list, user confirms each (✓ adds as normal record, ✕ dismisses)
+  function keepScroll(fn) { const m = document.querySelector('.main'), sm = m ? m.scrollTop : 0, sw = window.scrollY; fn();
+    const back = () => { if (m) m.scrollTop = sm; window.scrollTo(0, sw); }; back(); requestAnimationFrame(back); setTimeout(back, 80); }
+  function renderPending() {
+    let box = document.getElementById('divPending');
+    let A = null; try { A = JSON.parse(localStorage.getItem('wm_div_auto') || 'null'); } catch (e) {}
+    let X = []; try { X = JSON.parse(localStorage.getItem('wm_div_auto_dismiss') || '[]') || []; } catch (e) {}
+    const K = 'dimelog_dividends_import', cur = JSON.parse(localStorage.getItem(K) || '[]') || [], base = ((window.INV_DIVIDENDS || {}).dividends || []);
+    const recs = base.concat(cur), near = d => recs.some(x => x.security === d.security && Math.abs(Date.parse(String(x.pay_date).slice(0, 10)) - Date.parse(d.pay_date)) < 20 * 864e5);
+    const P = ((A && A.items) || []).filter(d => !X.includes(d.security + '|' + d.pay_date) && !near(d)).sort((a, b) => a.pay_date < b.pay_date ? 1 : -1);
+    if (!P.length) { if (box) box.remove(); return; }
+    if (!box) { box = document.createElement('div'); box.id = 'divPending'; box.className = 'card'; box.style.borderColor = 'var(--warning,#f59e0b)'; kpiEl.parentNode.insertBefore(box, kpiEl.nextSibling); }
+    box.innerHTML = `<style>#divPending th:nth-child(-n+2),#divPending td:nth-child(-n+2){text-align:left!important}#divPending table{width:100%}#divPending th,#divPending td{padding:6px 8px}#divPending td:last-child{width:1%;white-space:nowrap}#divPending td:last-child .btn{height:28px;min-width:0;padding:0 8px;font-size:12px}</style><h2 style="margin:0 0 6px">🔔 ปันผลกองทุนที่ยังไม่ได้บันทึก (${P.length})</h2><div class="sub" style="margin-bottom:8px">จาก ก.ล.ต. · ยอด = ปันผล/หน่วย × หน่วยที่ถือ · WHT 10% ประมาณ — เช็กกับ statement แล้วกด ✓ เพื่อบันทึก<br>💡 ไม่ต้องรีบ: รายการค้างไว้ได้ ไม่หายจนกว่าจะกด ✓ / ✕ หรือบันทึกเองใกล้วันเดียวกัน (±20 วัน) · ⚠ ถ้าขายกองนั้นหมด รายการค้างของกองนั้นจะหายไป — บันทึกก่อนขาย</div>
+      <div style="overflow-x:auto"><table class="rpt"><thead><tr><th style="text-align:left">วันจ่าย</th><th style="text-align:left">กองทุน</th><th style="text-align:right">ต่อหน่วย</th><th style="text-align:right">หน่วย</th><th style="text-align:right">Gross</th><th style="text-align:right">WHT</th><th style="text-align:right">Net</th><th>ปิดสมุด</th><th></th></tr></thead><tbody>` +
+      P.map((d, i) => `<tr><td style="text-align:left">${dmy(d.pay_date)}</td><td style="text-align:left;white-space:nowrap">${d.security}</td><td style="text-align:right">${fmt(d.per_share, 4)}</td><td style="text-align:right">${fmt(d.units, 4)}</td><td style="text-align:right">${money(d.gross, 2)}</td><td style="text-align:right">−${money(d.wht, 2)}</td><td style="text-align:right"><b>${money(d.net, 2)}</b></td><td>${dmy(d.record_date)}</td><td style="white-space:nowrap;text-align:right"><button class="btn secondary" data-ed="${i}" title="แก้ยอดแล้วบันทึก">✏️</button> <button class="btn" data-ok="${i}" title="บันทึก">✓</button> <button class="btn secondary" data-no="${i}" title="ไม่ใช่ / ข้าม">✕</button></td></tr>`).join('') + `</tbody></table></div>`;
+    box.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { const d = P[+b.dataset.ok], L = JSON.parse(localStorage.getItem(K) || '[]') || [];
+      L.push({ security: d.security, pay_date: d.pay_date, record_date: d.record_date, per_share: d.per_share, ccy: 'THB', gross: d.gross, wht: d.wht, fee: 0, net: d.net, note: 'ยืนยันจาก ก.ล.ต. (' + d.units + ' หน่วย)', source: 'confirmed' });
+      localStorage.setItem(K, JSON.stringify(L)); DL.toast('บันทึก ' + d.security + ' ' + dmy(d.pay_date) + ' แล้ว'); keepScroll(() => { DL.refreshAll ? DL.refreshAll() : render(); }); });
+    box.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { const d = Object.assign({}, P[+b.dataset.ed]);
+      const g = prompt('Gross (ก่อนหักภาษี) — ' + d.security + ' ' + dmy(d.pay_date), d.gross); if (g == null) return;
+      const n = prompt('Net (เงินเข้าจริง)', d.net); if (n == null) return;
+      d.gross = +String(g).replace(/,/g, '') || 0; d.net = +String(n).replace(/,/g, '') || 0; d.wht = Math.round((d.gross - d.net) * 100) / 100;
+      const L = JSON.parse(localStorage.getItem(K) || '[]') || [];
+      L.push({ security: d.security, pay_date: d.pay_date, record_date: d.record_date, per_share: d.per_share, ccy: 'THB', gross: d.gross, wht: d.wht, fee: 0, net: d.net, note: 'ยืนยันจาก ก.ล.ต. (แก้ยอดเอง)', source: 'confirmed' });
+      localStorage.setItem(K, JSON.stringify(L)); DL.toast('บันทึก ' + d.security + ' ' + dmy(d.pay_date) + ' แล้ว'); keepScroll(() => { DL.refreshAll ? DL.refreshAll() : render(); }); });
+    box.querySelectorAll('[data-no]').forEach(b => b.onclick = () => { const d = P[+b.dataset.no]; X.push(d.security + '|' + d.pay_date); localStorage.setItem('wm_div_auto_dismiss', JSON.stringify(X)); keepScroll(renderPending); });
+  }
   function render() {
+    renderPending();
     const list = current();
     renderDivChart();
     let _sy; try { _sy = JSON.parse(localStorage.getItem(DCK) || 'null'); } catch (e) {}
@@ -278,11 +306,13 @@ DL.register('dividends', function (payload) {
   // ---- Download blank Import template ----
   document.getElementById('btnDivTemplate').onclick = function () {
     const sample = [
-      { security: 'JEPQ', pay_date: '2026-10-05', ccy: 'USD', gross: 5.2, wht: 0.78, fee: '', per_share: 0.63, record_date: '2026-10-01', effective_date: '', note: '' },
-      { security: 'K-USA-A(D)', pay_date: '2026-10-15', ccy: 'THB', gross: 120, wht: '', fee: '', per_share: 0.25, record_date: '2026-09-30', effective_date: '', note: 'ปันผลกองทุนไทย' },
+      { security: 'JEPQ', pay_date: '2026-10-05', ccy: 'USD', gross: 5.2, wht: 0.78, fee: '', per_share: 0.63, record_date: '2026-10-01', note: 'record_date = ปิดสมุด / XD' },
+      { security: 'K-USA-A(D)', pay_date: '2026-10-15', ccy: 'THB', gross: 120, wht: '', fee: '', per_share: 0.25, record_date: '2026-09-30', note: 'ปันผลกองทุนไทย' },
     ];
+    const HDR = {'security':'security (ชื่อหุ้น/กองทุน)','pay_date':'pay_date (วันจ่าย เงินเข้า yyyy-mm-dd)','ccy':'ccy (THB/USD)','gross':'gross (ปันผลก่อนหักภาษี)','wht':'wht (ภาษีหัก ณ ที่จ่าย)','fee':'fee (ค่าธรรมเนียม)','per_share':'per_share (ปันผลต่อหน่วย)','record_date':'record_date (วันปิดสมุด/XD yyyy-mm-dd)','note':'note (หมายเหตุ)'};   // Dec 9 2026: self-explaining headers (for other AIs / people); import maps them back
     const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(sample, { header: FIELDS });
+    const ws = XLSX.utils.json_to_sheet(sample.map(o => { const r = {}; Object.keys(HDR).forEach(k => r[HDR[k]] = o[k] == null ? '' : o[k]); return r; }), { header: Object.values(HDR) });
+    XLSX.utils.sheet_add_aoa(ws, [[], ['คำอธิบาย: net = gross − wht − fee (ระบบคำนวณเอง) · วันที่ใช้ yyyy-mm-dd · ccy = THB หรือ USD · ลบแถวตัวอย่างก่อนใส่ข้อมูลจริง']], { origin: -1 });
     XLSX.utils.book_append_sheet(wb, ws, 'Dividends');
     XLSX.writeFile(wb, 'WealthMan_Dividends_Template.xlsx');
   };
@@ -297,6 +327,7 @@ DL.register('dividends', function (payload) {
         const wb = XLSX.read(rd.result, { type: 'binary' });
         const ws = wb.Sheets[wb.SheetNames[0]];
         let rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+        rows = rows.map(r => { const o = {}; Object.keys(r).forEach(k => { const m = String(k).trim().match(/^([a-z_]+)\b/i); o[m ? m[1].toLowerCase() : k] = r[k]; }); return o; }).filter(r => !/^คำอธิบาย/.test(String(r.security || '')));
         const toIso = v => {
           if (v == null || v === '') return '';
           if (typeof v === 'number') { const dt = XLSX.SSF.parse_date_code(v); return dt ? `${dt.y}-${String(dt.m).padStart(2,'0')}-${String(dt.d).padStart(2,'0')}` : ''; }

@@ -145,7 +145,8 @@
       // v6: ignore legacy un-split rows (e.g. 'wm_manual_trx' = '[]') when split rows 'key#N' exist — they collided with #0
       var hasParts = {}; raw.forEach(function (o) { var m = /^(.*)#(\d+)$/.exec(String(o.key || '')); if (m) hasParts[m[1]] = 1; });
       raw.forEach(function (o) { var m = /^(.*)#(\d+)$/.exec(String(o.key || '')), k = m ? m[1] : String(o.key || ''), i = m ? +m[2] : 0;
-        if (!m && hasParts[k]) return;
+        if (RO[k] && m) return;   // Dec 9 2026: script keys are written un-split; ignore stale #N parts pushed by old browser code
+        if (!m && hasParts[k] && !RO[k]) return;
         (grp[k] = grp[k] || { key: k, parts: [], updated_at: o.updated_at }).parts[i] = String(o.json == null ? '' : o.json); });
       var rows = Object.keys(grp).map(function (k) { return { key: k, json: grp[k].parts.join(''), updated_at: grp[k].updated_at }; });
       sheetKeys = rows.length;
