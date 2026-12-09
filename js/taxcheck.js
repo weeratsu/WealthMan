@@ -90,6 +90,32 @@ DL.register('taxcheck', function () {
       <div style="overflow:auto;max-height:420px"><table class="rpt"><thead><tr><th>Date</th><th>Security</th><th>Type</th><th>Units</th><th>Price (USD)</th><th>Gross (USD)</th><th>Fee (USD)</th><th>Total (USD)</th><th>FX</th><th>Total (THB)</th><th>Fee (THB)</th></tr></thead><tbody>${tdRows}</tbody></table></div>
       <h3 style="font-size:14px;margin:14px 0 4px">ปันผลทั้งหมด (${dRows.length})</h3>
       <div style="overflow:auto;max-height:420px"><table class="rpt"><thead><tr><th>Pay Date</th><th>Security</th><th>Gross (USD)</th><th>WHT (USD)</th><th>Net (USD)</th><th>FX</th><th>Gross (THB)</th><th>WHT (THB)</th></tr></thead><tbody>${ddRows}</tbody></table></div></div>`;
+  // ---------- 5) Dec 9 2026: how to file each year (worst-case estimate, Thai PIT) ----------
+  const BR = [[150000, 0], [300000, .05], [500000, .10], [750000, .15], [1000000, .20], [2000000, .25], [5000000, .30], [Infinity, .35]];
+  const tax = n => { let t = 0, lo = 0; for (const [hi, r] of BR) { if (n > lo) t += (Math.min(n, hi) - lo) * r; lo = hi; } return t; };
+  const mr = n => { let lo = 0; for (const [hi, r] of BR) { if (n <= hi) return r; lo = hi; } return .35; };
+  const PK = 'wm_tax_base'; let PB = {}; try { PB = JSON.parse(localStorage.getItem(PK) || '{}') || {}; } catch (e) {}
+  const fileRows = out.filter(o => !o.pre).map(o => {
+    const base = +(PB[o.y] || 0), inc = o.maxAssess || 0, wht = o.credit || 0;
+    const extra = Math.max(0, tax(base + inc) - tax(base)), divShare = inc ? Math.min(1, ((Y[o.y] || {}).divG || 0) / Math.max(inc, 1)) : 0;
+    const credit = Math.min(wht, extra * divShare || extra), pay = Math.max(0, extra - credit);
+    const need = inc > 0, form = need ? 'ภ.ง.ด.90' : '—';
+    return `<tr><td class="yr">${o.y}</td><td>${o.res ? '✅ ≥180 วัน' : o.days === 'no' ? '❌ <180 วัน' : '❓ ยังไม่ตอบ'}</td><td>${money(o.rem || 0)}</td><td style="color:${inc ? 'var(--danger)' : 'inherit'}">${inc ? money(inc) : '0'}</td>
+      <td><input class="inp" style="width:120px;text-align:right" inputmode="decimal" data-tb="${o.y}" value="${PB[o.y] || ''}" placeholder="เงินได้สุทธิอื่น"></td><td>${inc ? fmt(mr(base + inc) * 100, 0) + '%' : '—'}</td>
+      <td>${inc ? money(extra) : '—'}</td><td>${inc && credit ? '−' + money(credit) : '—'}</td><td style="font-weight:700">${inc ? money(pay) : '0'}</td><td>${form}${need ? `<div class="hint" style="margin:0">ยื่น ม.ค.–มี.ค. ${+o.y + 1} (ออนไลน์ +8 วัน)</div>` : ''}</td></tr>`; }).join('');
+  const howHtml = `<div class="card"><h2 style="margin:0 0 6px">5) ต้องยื่นภาษียังไง · ประมาณเท่าไหร่ (รายปี)</h2>
+    <div class="hint" style="margin-bottom:8px">ประเมินแบบ <b>กรณีแย่สุด</b> (เงินที่โอนเข้าไทยถูกนับเป็นกำไร/ปันผลก่อน) · ใส่ "เงินได้สุทธิอื่น" = เงินได้สุทธิจากเงินเดือน ฯลฯ หลังหักค่าใช้จ่าย+ลดหย่อนแล้ว (ดูจาก CashMan Tax Calculator) เพื่อหาอัตราภาษีขั้นที่ใช้จริง</div>
+    <div style="overflow-x:auto"><table class="rpt"><thead><tr><th>ปีภาษี</th><th>อยู่ไทย</th><th>โอนเข้าไทย (฿)</th><th>เงินได้ต่างประเทศ<br>ที่ต้องรวม (฿)</th><th>เงินได้สุทธิอื่น (฿)</th><th>อัตราขั้น</th><th>ภาษีเพิ่ม (฿)</th><th>เครดิต US WHT</th><th>ต้องจ่ายเพิ่ม ≈</th><th>แบบที่ยื่น</th></tr></thead><tbody>${fileRows}</tbody></table></div>
+    <h3 style="font-size:14px;margin:14px 0 6px">วิธียื่น (ขั้นตอน)</h3>
+    <ol style="line-height:1.8;margin:0;padding-left:20px">
+      <li><b>เช็กว่าต้องยื่นไหม:</b> ปีที่ได้กำไร/ปันผล อยู่ไทย ≥180 วัน <b>และ</b> ปีนั้น (หรือปีหลัง) โอนเงินกลับเข้าไทย → ต้องรวมคำนวณในปีที่โอนเข้า (ป.161/2566) · เงินได้ก่อน 1 ม.ค. 2567 ไม่ต้องเสีย (ป.162/2566)</li>
+      <li><b>คำนวณเงินได้:</b> กำไร = ราคาขาย − ต้นทุน <u>รายธุรกรรม</u> (ใช้ตาราง 3) · ปันผล = ยอดก่อนหักภาษี (gross) · ขาดทุนนำมาหักไม่ได้ · เงินต้นที่โอนกลับไม่ใช่เงินได้</li>
+      <li><b>แปลงเป็นบาท:</b> ใช้อัตราแลกเปลี่ยน ณ วันที่นำเงินเข้าไทย</li>
+      <li><b>ยื่น ภ.ง.ด.90</b> ที่ efiling.rd.go.th ช่วง ม.ค.–31 มี.ค. ของปีถัดไป (ออนไลน์ได้เพิ่ม 8 วัน) → <b>เงินได้ ม.40(4)</b>: กำไรจากการขายหลักทรัพย์ต่างประเทศ / เงินปันผลจากบริษัทต่างประเทศ (ไม่ได้สิทธิ์เครดิตเงินปันผลแบบบริษัทไทย)</li>
+      <li><b>เครดิตภาษีต่างประเทศ:</b> ภาษีหัก ณ ที่จ่ายของ US (15%) นำมาเครดิตได้ไม่เกินภาษีไทยของเงินได้ก้อนนั้น ตามอนุสัญญาภาษีซ้อนไทย–สหรัฐ · เก็บหลักฐาน (statement Dime / 1042-S)</li>
+      <li><b>เก็บหลักฐาน:</b> ใบยืนยันซื้อขาย · statement ปันผล · หลักฐานโอนเงินเข้าไทย (วันที่/ยอด/เรท) · Export Excel จากหน้านี้</li></ol>
+    <div class="hint" style="margin-top:10px">⚠ เป็นการประมาณเพื่อวางแผน ไม่ใช่คำแนะนำภาษี · ประเด็นที่สรรพากรยังไม่ชี้ชัด (เช่น ไม่เคยโอนกลับเลย, การจับคู่เงินต้น/กำไรที่โอน) ควรปรึกษาผู้เชี่ยวชาญ · อ้างอิง: QnA ป.161/162 กรมสรรพากร (rd.go.th)</div></div>`;
+  setTimeout(() => { document.querySelectorAll('[data-tb]').forEach(i => i.onchange = () => { PB[i.dataset.tb] = +String(i.value).replace(/,/g, '') || 0; localStorage.setItem(PK, JSON.stringify(PB)); const m = document.querySelector('.main'), s = m ? m.scrollTop : 0; DL.refreshAll && DL.refreshAll(); if (m) m.scrollTop = s; }); }, 0);
   const host = document.getElementById('taxcheckBody'); if (!host) return;
   const rb = (y, v, val) => `<td style="text-align:center"><input type="radio" class="tc-rb" name="days_${y}" value="${val}" data-y="${y}" data-f="days"${v === val ? ' checked' : ''}></td>`;
   const yn = (y, v) => rb(y, v, 'yes') + rb(y, v, 'no');
@@ -116,7 +142,7 @@ DL.register('taxcheck', function () {
     `<div class="card"><h2>2) สรุปเคสรายปี (THB)</h2><div class="hint" style="margin-bottom:8px">กำไรคิดรายธุรกรรมแบบต้นทุนเฉลี่ย · ขาดทุนแสดงไว้ดูแต่ไม่นำมาหักลบ · ปันผลแปลงด้วยเรทวันจ่าย · "อาจต้องรวม" = กรณีระมัดระวัง (ถือว่าเงินที่โอนเข้าเป็นกำไรก่อน) — ถ้าพิสูจน์ได้ว่าเป็นเงินต้นจะน้อยกว่านี้</div>
       <div style="overflow-x:auto"><table class="rpt"><thead><tr><th>ปี</th><th>ขาย</th><th>กำไรขาย</th><th>ขาดทุน (ไม่หัก)</th><th>ปันผล gross</th><th>US WHT</th><th>เงินได้เกิด</th><th>โอนเข้าไทย</th><th>อาจต้องรวม</th><th>ค้างยังไม่โอน</th></tr></thead><tbody>${sumRows}</tbody></table></div></div>` +
     `<div class="card"><h2>3) รายการขาย (กำไรรายธุรกรรม)</h2><div style="overflow-x:auto"><table class="rpt"><thead><tr><th>วันที่ขาย</th><th>หลักทรัพย์</th><th>หน่วย</th><th>รับ (฿)</th><th>ต้นทุนเฉลี่ย (฿)</th><th>กำไร/ขาดทุน (฿)</th></tr></thead><tbody>${sellRows}</tbody></table></div>${missingFx ? `<div class="warn" style="margin-top:6px">⚠️ ${missingFx} รายการไม่มีเรท FX — เพิ่มที่ FX Rates</div>` : ''}</div>` +
-    filingHtml + `<div class="note">ข้อมูลเพื่อความเข้าใจเบื้องต้น ไม่ใช่คำแนะนำภาษี · ตัวเลขบาทใช้เรทวันทำรายการ แต่ตอนยื่นจริงสรรพากรให้ใช้เรท <b>ณ วันที่นำเงินเข้าไทย</b> · ดูหลักการเต็มที่ Help › ภาษี</div>`;
+    filingHtml + howHtml + `<div class="note">ข้อมูลเพื่อความเข้าใจเบื้องต้น ไม่ใช่คำแนะนำภาษี · ตัวเลขบาทใช้เรทวันทำรายการ แต่ตอนยื่นจริงสรรพากรให้ใช้เรท <b>ณ วันที่นำเงินเข้าไทย</b> · ดูหลักการเต็มที่ Help › ภาษี</div>`;
   const ex = document.getElementById('btnTcExport');
   if (ex) ex.onclick = () => {
     const wb = XLSX.utils.book_new();

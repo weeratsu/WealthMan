@@ -71,6 +71,7 @@ DL.register('networth', function () {
   }
 
   function draw() {
+    const TAB = localStorage.getItem('wm_nw_tab') || 'nw';
     const cm = SRC.cashman || {}, lm = SRC.loanman || {}, wm = wmOwn();
     const A = [], L = [];
     (cm.acc || []).forEach(x => (x.debt ? L : A).push({ g: x.debt ? 'หนี้เงินกู้' : 'เงินฝาก', name: x.name + (x.inst ? ' · ' + x.inst : ''), v: Math.abs(x.thb), src: 'CashMan', at: x.as_of }));
@@ -94,12 +95,12 @@ DL.register('networth', function () {
     const errs = Object.entries(ERR).map(([k, e]) => `<div style="color:var(--error,#d33);font-size:12px">⚠ ${k}: ${e}</div>`).join('');
     const kp = (l, v, c) => `<div class="kpi"><div class="label">${l}</div><div class="value"${c ? ` style="color:${c}"` : ''}>${money(v, 0)} <span class="unit">THB</span></div></div>`;
     el.innerHTML = `<div class="top"><div><h1>Net Worth</h1><div class="sub">รวมทรัพย์สินทุกชนิด · CashMan ${cm.at ? DL.dmy(cm.at.slice(0, 10)) : '—'} · LoanMan ${lm.at ? DL.dmy(lm.at.slice(0, 10)) : '—'} · IPF ${(SRC.ipf||{}).at ? DL.dmy(SRC.ipf.at.slice(0, 10)) : '—'}</div></div><div style="display:flex;gap:6px"><button class="btn" id="nwExp">▾ Expand all</button><button class="btn" id="nwCol">▸ Collapse all</button><button class="btn" id="nwPull">🔄 ดึงข้อมูลใหม่</button></div></div><div id="nwStat" style="font-size:12px;margin:6px 0;color:var(--muted)">${STAT.msg || (SRC._at ? 'ดึงล่าสุด ' + new Date(SRC._at).toLocaleString('en-GB') : '')}</div>${errs}
-      <div class="kpis">${kp('ทรัพย์สินรวม', sa)}${kp('หนี้สินรวม', sl, 'var(--error,#d33)')}${kp('ทรัพย์สินสุทธิ', nw, nw >= 0 ? 'var(--success)' : 'var(--error,#d33)')}</div>
+      <div id="nwTabs" style="display:flex;gap:6px;margin:6px 0 12px">${[['nw', '🏦 Net Worth'], ['tl', '🕰️ Timeline ตามอายุ']].map(([k, l]) => `<button data-nt="${k}" style="height:32px;padding:0 14px;border-radius:16px;font-size:13px;cursor:pointer;border:1px solid var(--primary);${TAB === k ? 'background:var(--primary);color:#fff' : 'background:transparent;color:var(--primary)'}">${l}</button>`).join('')}</div>
+      <div id="nwTlWrap" class="card" style="${TAB === 'tl' ? '' : 'display:none'}"><h2>🕰️ Timeline เงินที่จะได้รับตามอายุ</h2><div id="nwTl"></div></div><div id="nwMain" style="${TAB === 'tl' ? 'display:none' : ''}"><div class="kpis">${kp('ทรัพย์สินรวม', sa)}${kp('หนี้สินรวม', sl, 'var(--error,#d33)')}${kp('ทรัพย์สินสุทธิ', nw, nw >= 0 ? 'var(--success)' : 'var(--error,#d33)')}</div>
       <div class="card"><h2>ทรัพย์สิน</h2><div style="display:flex;height:14px;border-radius:7px;overflow:hidden;margin:0 0 12px">${bar}</div>${tbl(GA, sa, true)}</div>
       ${GL.length ? `<div class="card" style="margin-top:12px"><h2>หนี้สิน</h2>${tbl(GL, sl, false)}</div>` : ''}
       <div class="card" style="margin-top:12px"><h2>➕ ทรัพย์สินที่กรอกเอง <small style="font-weight:400;color:var(--muted)">บ้าน · ที่ดิน · รถ · ทองเก็บเอง ฯลฯ</small></h2><div id="nwMan"></div></div>
-      <div class="card" style="margin-top:12px"><h2>🕰️ Timeline เงินที่จะได้รับตามอายุ</h2><div id="nwTl"></div></div>
-      <div style="font-size:11px;color:var(--muted);margin-top:8px">การลงทุน = ยอดจาก Dashboard ของ WealthMan (เปิด Dashboard ก่อนเพื่ออัปเดต) · ยอดนี้บันทึกเป็น wm_networth ให้ LegacyMan อ่าน</div>`;
+      <div style="font-size:11px;color:var(--muted);margin-top:8px">การลงทุน = ยอดจาก Dashboard ของ WealthMan (เปิด Dashboard ก่อนเพื่ออัปเดต) · ยอดนี้บันทึกเป็น wm_networth ให้ LegacyMan อ่าน</div></div>`;
     el.querySelectorAll('tr[data-g]').forEach(tr => tr.onclick = () => { const g = tr.dataset.g; COL[g] = !COL[g]; localStorage.setItem('wm_nw_col', JSON.stringify(COL));
       tr.querySelector('.nw-car').textContent = COL[g] ? '▸' : '▾'; el.querySelectorAll('tr[data-p]').forEach(r => { if (r.dataset.p === g) r.style.display = COL[g] ? 'none' : ''; }); });
     const setAll = v => { el.querySelectorAll('tr[data-g]').forEach(tr => { COL[tr.dataset.g] = v; tr.querySelector('.nw-car').textContent = v ? '▸' : '▾'; }); el.querySelectorAll('tr[data-p]').forEach(r => r.style.display = v ? 'none' : ''); localStorage.setItem('wm_nw_col', JSON.stringify(COL)); };
@@ -113,7 +114,11 @@ DL.register('networth', function () {
       const birth = (DL.loadProfile() || {}).birthdate || '';
       const lots = {}; DL.allTrades().filter(t => DL.isBuy(t) && t.sellable_date).forEach(t => { const k = t.sellable_date.slice(0, 4) + '|' + t.security; lots[k] = (lots[k] || { d: t.sellable_date, s: t.security, v: 0 }); lots[k].v += (+t.total_thb || 0); });
       let H = {}; try { (JSON.parse(localStorage.getItem('wm_holdings') || '[]') || []).forEach(h => H[h.s] = h); } catch (e) {}
-      Object.values(lots).forEach(l => add(l.d, l.v, '📈 ขายได้ไม่เสียสิทธิ์ · ' + l.s + ' (' + (DL.typeOf(l.s) || '') + ')', 'WealthMan', false));
+      const _P = (() => { try { return JSON.parse(localStorage.getItem('dimelog_prices') || '{}') || {}; } catch (e) { return {}; } })(), _u = {};
+      DL.allTrades().forEach(t => { const u = +t.units || 0; if (DL.isBuy(t)) _u[t.security] = (_u[t.security] || 0) + u; else if (DL.isSell(t)) _u[t.security] = (_u[t.security] || 0) - u; });
+      const _lu = {}; DL.allTrades().filter(t => DL.isBuy(t) && t.sellable_date).forEach(t => { const k = t.sellable_date.slice(0, 4) + '|' + t.security; _lu[k] = (_lu[k] || 0) + (+t.units || 0); });
+      Object.entries(lots).forEach(([k, l]) => { const pr = +_P[l.s], hu = _u[l.s] || 0, bu = _lu[k] || 0; const units = Math.min(bu, Math.max(hu, 0)); if (units <= 1e-6) return;
+        const v = pr ? pr * units : l.v * (units / (bu || 1)); add(l.d, v, '📈 ขายได้ไม่เสียสิทธิ์ · ' + l.s + ' (' + (DL.typeOf(l.s) || '') + ')' + (pr ? '' : ' · ต้นทุน'), 'WealthMan', false); });
       const tY = new Date().toISOString().slice(0, 10);
       ((lm.ct) || []).forEach(x => add(x.end && x.end > tY ? x.end : tY, x.v, '🤝 เงินให้ยืมคืน · ' + x.name + (x.label ? ' (' + x.label + ')' : '') + (x.end ? ' · ครบงวด ' + DL.dmy(x.end) : ' · ไม่กำหนดวันคืน'), 'LoanMan', false));
       if (cm.sso && cm.sso.acc) add((by + 55) + '-01-01', cm.sso.acc, '🏥 ประกันสังคม ชราภาพ (ยอดสะสมตอนนี้)', 'CashMan', false);
@@ -122,7 +127,7 @@ DL.register('networth', function () {
       const ages = {}; E.forEach(e => { (ages[e.age] = ages[e.age] || []).push(e); });
       document.getElementById('nwTl').innerHTML = E.length ? `<style>#nwTl table{table-layout:fixed;width:100%}#nwTl th,#nwTl td{vertical-align:top;font-family:var(--font)!important;padding:8px 10px}#nwTl th:nth-child(1),#nwTl td:nth-child(1){width:48px;text-align:center}#nwTl th:nth-child(2),#nwTl td:nth-child(2){width:56px;text-align:center}#nwTl th:nth-child(3),#nwTl td:nth-child(3){text-align:left!important;white-space:normal;line-height:1.5}#nwTl th:nth-child(4),#nwTl td:nth-child(4){width:90px;text-align:left}#nwTl th:nth-child(5),#nwTl td:nth-child(5),#nwTl th:nth-child(6),#nwTl td:nth-child(6){width:110px;text-align:right;font-variant-numeric:tabular-nums}#nwTl td small{display:inline-block;margin-left:4px}</style><table class="rpt"><thead><tr><th>อายุ</th><th>ปี</th><th>รายการ</th><th>ที่มา</th><th style="text-align:right">บาท</th><th style="text-align:right">สะสม</th></tr></thead><tbody>` +
         Object.entries(ages).map(([a, es]) => es.map((e, i) => { cum += e.v; return `<tr><td>${i ? '' : '<b>' + a + '</b>'}</td><td>${i ? '' : e.y}</td><td>${e.what}${e.sure ? ' <small style="color:var(--success)">รับประกัน</small>' : ' <small style="color:var(--muted)">ประมาณ</small>'}</td><td style="color:var(--muted)">${e.src}</td><td style="text-align:right">${money(e.v, 0)}</td><td style="text-align:right;font-weight:600">${money(cum, 0)}</td></tr>`; }).join('')).join('') +
-        `</tbody></table><div style="font-size:11px;color:var(--muted);margin-top:4px">RMF/SSF/ESG = ต้นทุน ณ วันที่ขายได้ · ประกันสังคม/PVD = ยอดสะสมตอนนี้ (ยังไม่รวมเงินเพิ่มในอนาคต) · ประกัน = จาก IPF (ลูกค้าที่ติ๊ก "แสดงใน LegacyMan")</div>` : '<div style="color:var(--muted)">ยังไม่มีข้อมูล</div>';
+        `</tbody></table><div style="font-size:11px;color:var(--muted);margin-top:4px">RMF/SSF/ESG = มูลค่าตลาดปัจจุบัน (NAV ล่าสุด × หน่วยของ lot นั้น) · ประกันสังคม/PVD = ยอดสะสมตอนนี้ (ยังไม่รวมเงินเพิ่มในอนาคต) · ประกัน = จาก IPF (ลูกค้าที่ติ๊ก "แสดงใน LegacyMan")</div>` : '<div style="color:var(--muted)">ยังไม่มีข้อมูล</div>';
     })();
     (function manUI() {
       const box = document.getElementById('nwMan'); if (!box) return;
@@ -143,6 +148,7 @@ DL.register('networth', function () {
       box.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { const m = M[EI = +b.dataset.e]; $('nmG').value = m.g; $('nmN').value = m.name; $('nmV').value = m.v || ''; $('nmL').value = m.loan || ''; $('nmA').value = m.at || ''; $('nmAdd').textContent = '✓ บันทึก'; $('nmV').focus(); });
       box.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { if (!confirm('ลบ ' + M[+b.dataset.d].name + ' ?')) return; M.splice(+b.dataset.d, 1); sv(); });
     })();
+    el.querySelectorAll('[data-nt]').forEach(b => b.onclick = () => { localStorage.setItem('wm_nw_tab', b.dataset.nt); draw(); });
     document.getElementById('nwPull').onclick = () => { document.getElementById('nwPull').textContent = 'กำลังดึง…'; pull(); };
     try { const snap = JSON.stringify({ at: new Date().toISOString().slice(0, 10), assets: sa, debts: sl, net: nw, items: A.concat(L.map(x => Object.assign({ debt: true }, x))).map(x => ({ g: x.g, name: x.name, v: Math.round(x.v * 100) / 100, src: x.src, debt: !!x.debt })) });
       const old = localStorage.getItem('wm_networth'); if (!old || JSON.stringify(Object.assign(JSON.parse(old), { at: '' })) !== JSON.stringify(Object.assign(JSON.parse(snap), { at: '' }))) localStorage.setItem('wm_networth', snap); } catch (e) {}

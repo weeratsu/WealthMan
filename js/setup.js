@@ -408,8 +408,8 @@ DL.register('setup_alias', function () {});
       ${row('เรท USD/THB', 'ใบยืนยัน Dime + กรอกเอง', '🟡 จาก trx อัตโนมัติ + กรอกเพิ่มที่ FX Rates', 'ทุกครั้งที่มี trx', '')}
       </tbody></table>
       <h3 style="margin:14px 0 4px">📋 รายการซื้อขาย / ปันผล</h3><table class="rpt"><thead><tr><th>ที่มา</th><th>ข้อมูล</th><th>วิธี</th><th>ความถี่</th><th>หมายเหตุ</th></tr></thead><tbody>
-      ${row('Dime! (หุ้น US / กองทุน)', 'ใบยืนยัน PDF ทางอีเมล', '🟡 Apps Script เซฟ PDF (ออโต้) → รัน <code>run_wealthman.bat</code>', 'เมื่อมีไฟล์ใหม่', 'ต้องใส่รหัส PDF ตอนรัน')}
-      ${row('Hua Seng Heng / MTS Gold', 'อีเมลยืนยัน', '🟡 เหมือน Dime', 'เมื่อมีไฟล์ใหม่', '')}
+      ${row('Dime! (หุ้น US / กองทุน)', 'ใบยืนยัน PDF ทางอีเมล', '🟢 ออโต้ — Apps Script เซฟ PDF + Task Scheduler รัน <code>run_wealthman.bat</code>', 'ทุกจันทร์ 11:20', 'รหัส PDF อยู่ใน scripts/config.json · ต้องการเร็วกว่านั้น ดับเบิลคลิก .bat เอง')}
+      ${row('Hua Seng Heng / MTS Gold', 'อีเมลยืนยัน', '🟢 ออโต้ — เหมือน Dime', 'ทุกจันทร์ 11:20', '')}
       ${row('Bualuang (หุ้นไทย)', 'ไฟล์ export จากเว็บ', '🟡 Import Excel ที่ Transactions', 'ตามต้องการ', 'ปันผล: Import <code>right_benefit_*.xls</code> ที่ Dividends')}
       ${row('Bitkub / Maxbit', 'ไฟล์ export จากเว็บ', '🟡 Import ที่ Transactions', 'ตามต้องการ', 'นำเข้าซ้ำได้ ข้ามรายการเดิม')}
       ${row('กองทุนจาก บลจ. อื่น / ปันผล US', '—', '🔴 + Add transaction / + Add dividend', 'ตามต้องการ', '')}

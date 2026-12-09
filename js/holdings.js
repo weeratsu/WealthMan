@@ -44,8 +44,9 @@ DL.register('holdings', function (payload) {
     const m = {};
     trades.forEach(t => {
       const s = t.security || '-';
+      if (m[s] && !m[s].am && DL.trxAmName) m[s].am = DL.trxAmName(t) || '';
       const a = m[s] || (m[s] = {
-        sym: s, cls: t.asset_class, fund_type: t.fund_type || '', units: 0, inv_thb: 0, inv_usd: 0,
+        sym: s, cls: t.asset_class, am: (DL.trxAmName && DL.trxAmName(t)) || '', fund_type: t.fund_type || '', units: 0, inv_thb: 0, inv_usd: 0,
         buy_thb: 0, sell_thb: 0, buy_units: 0, sell_units: 0, fees_thb: 0, buys: 0, sells: 0, n: 0, ccy: '', first: '', last: '',
       });
       a.cls = t.asset_class;
@@ -166,19 +167,30 @@ DL.register('holdings', function (payload) {
     kpiEl.innerHTML =
       cardN('เงินลงทุนสุทธิ', money(totTHB, 0), 'THB', '', '<div class="kpi-note" style="font-size:11px;color:var(--muted);margin-top:2px;">เฉพาะที่ยังถืออยู่ (ไม่รวมที่ขายหมด)</div>') +
       cardN('ถืออยู่', held.length, 'ตัว', '', '<div class="kpi-note" style="font-size:11px;color:var(--muted);margin-top:2px;">เฉพาะที่ยังถือ · Dashboard นับรวมที่ขายหมด</div>') +
+      (() => { let mv = 0, n = 0; held.forEach(r => { if (r.mkt_native == null) return; n++; mv += r.ccy === 'USD' ? (DL.usdToThb(r.mkt_native, null) || 0) : r.mkt_native; });
+        return cardN('มูลค่าตลาด', money(mv, 0), 'THB', '', `<div class="kpi-note" style="font-size:11px;color:var(--muted);margin-top:2px;">${n}/${held.length} ตัวที่มีราคา · USD แปลงเรทล่าสุด</div>`); })() +
+      (() => { const S = new Set(rows.map(r => r.sym)); let imp = [], del = []; try { imp = JSON.parse(localStorage.getItem('dimelog_dividends_import') || '[]') || []; del = JSON.parse(localStorage.getItem('dimelog_dividends_deleted') || '[]') || []; } catch (e) {}
+        const D = (((window.INV_DIVIDENDS || {}).dividends) || []).concat(imp).filter(d => S.has(d.security) && !(Array.isArray(del) && del.includes(d.security + '|' + String(d.pay_date).slice(0, 10))));
+        const yNow = String(new Date().getFullYear()); let tot = 0, ytd = 0;
+        D.forEach(d => { const n = d.net != null && d.net !== '' ? +d.net : ((+d.gross || +d.gross_usd || 0) - (+d.wht || +d.wht_usd || 0)); const v = (d.ccy || 'USD') === 'THB' ? n : (DL.usdToThb(n, d.pay_date) || 0); tot += v; if (String(d.pay_date).slice(0, 4) === yNow) ytd += v; });
+        window.__hldDivTot = tot;
+        return cardN('ปันผลรับ (สุทธิ)', money(tot, 0), 'THB', 'var(--success)', `<div class="kpi-note" style="font-size:11px;color:var(--muted);margin-top:2px;">ปี ${yNow}: ${money(ytd, 0)} ฿ · ${D.length} ครั้ง · ตามตัวกรอง</div>`); })() +
       card('ใส่ราคาแล้ว', priced + '/' + held.length, 'ตัว') +
       cardN('กำไร/ขาดทุน (ที่มีราคา)', plStr, '', plColor(haveUsd ? plUsd : plThb), fxNote) +
-      cardN('กำไร/ขาดทุน รวมเป็นบาท', allThbVal, 'THB', plColor(plAllThb), fxNote);
+      cardN('กำไร/ขาดทุน รวมเป็นบาท', allThbVal, 'THB', plColor(plAllThb), fxNote) +
+      (() => { const dv = window.__hldDivTot || 0, tr = plAllThb + dv, pct = totTHB ? tr / totTHB * 100 : 0;
+        return cardN('Total Return (รวมปันผล)', priv ? '•••••' : (tr >= 0 ? '+' : '') + fmt(tr, 0), 'THB', plColor(tr), `<div class="kpi-note" style="font-size:11px;color:var(--muted);margin-top:2px;">${priv ? '' : (pct >= 0 ? '+' : '') + fmt(pct, 1) + '% · '}กำไร/ขาดทุน + ปันผลสุทธิ</div>`); })();
   }
 
   function current() {
     const q = (searchEl.value || '').trim().toLowerCase();
     const fc = clsEl.value, ft = typeEl.value, fs = secEl ? secEl.value : '';
     let list = ROWS.filter(r => {
-      if (q && !DL.smatch(q, r.sym)) return false;
+      if (q && !DL.smatch(q, r.sym, r.am)) return false;
       if (fc && r.cls !== fc) return false;
       if (ft && r.type !== ft) return false;
       if (fs && r.sym !== fs) return false;
+      if (q && false) return false;
       if (hideClosed() && !(r.units > 1e-6)) return false;
       return true;
     });
@@ -222,6 +234,7 @@ DL.register('holdings', function (payload) {
         <td class="yr hld-sym" data-sym="${r.sym.replace(/"/g, '&quot;')}" style="cursor:pointer" title="คลิกดูรายการของ ${r.sym}">${r.sym}${r.held ? '' : ' <span style="font-size:10px;color:var(--muted)">(ปิดแล้ว)</span>'}</td>
         <td style="text-align:left;font-family:var(--font)">${clsLabel(r.cls)}</td>
         <td style="text-align:left;font-family:var(--font)">${typeTag}</td>
+        <td style="text-align:left;font-family:var(--font);white-space:nowrap">${r.am || '<span style="color:var(--muted)">—</span>'}</td>
         <td>${unitStr}</td>
         <td>${r.ccy || '-'}</td>
         <td>${avg}</td>
@@ -274,7 +287,7 @@ DL.register('holdings', function (payload) {
   document.getElementById('hldDetail').addEventListener('click', e => { if (e.target.id === 'hldDetail') closeDetail(); });
 
   // ---- sortable headers ----
-  const headerMap = ['sym', 'cls', 'type', 'units', 'ccy', 'avg_native', 'price', 'mkt_native', 'pl_native', 'inv_thb', 'realized_thb', 'n'];
+  const headerMap = ['sym', 'cls', 'type', 'am', 'units', 'ccy', 'avg_native', 'price', 'mkt_native', 'pl_native', 'inv_thb', 'realized_thb', 'n'];
   const thead = document.querySelector('#hldTable thead tr');
   if (thead && !thead.dataset.sortable) {
     thead.dataset.sortable = '1';
