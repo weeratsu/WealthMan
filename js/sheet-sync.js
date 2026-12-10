@@ -11,7 +11,8 @@
  */
 (function () {
   var OLD = 'dimelog_', NEW = 'wm_', STAMP = 'wm__stamp:', SKIP = { 'wm_privacy': 1, 'wm_div_chart_years': 1, 'wm_fx_chart_opt': 1, 'wm_sb_off': 1 };
-  var RO = { 'wm_nav_auto': 1, 'wm_div_auto': 1 };   // Dec 9 2026: written by Apps Script only — never push from browser (stale copy overwrote fresh script output)
+  var RO = { 'wm_nav_auto': 1, 'wm_div_auto': 1 };
+  var MERGE = { 'wm_am_master': 1, 'wm_asset_classes': 1 };   // Dec 10 2026: merged by id on pull (a new device's auto-created entries must not wipe the Sheet list)   // Dec 9 2026: written by Apps Script only — never push from browser (stale copy overwrote fresh script output)
   var P = Storage.prototype, g = P.getItem, s = P.setItem, r = P.removeItem;
   var map = function (k) { return (typeof k === 'string' && k.indexOf(OLD) === 0) ? NEW + k.slice(OLD.length) : k; };
   var cfg = window.WM_SHEET || null, timer = null, busy = false, last = { push: null, pull: null, err: null };
@@ -152,6 +153,16 @@
       sheetKeys = rows.length;
       rows.forEach(function (o) {
         if (!o.key || String(o.key).indexOf(NEW) !== 0) return;
+        if (MERGE[o.key]) {   // Dec 10 2026: id-keyed masters — UNION by id (never drop ids); keep local name if set, else Sheet's
+          try { var loc = JSON.parse(g.call(localStorage, o.key) || '{}') || {}, sh = JSON.parse(String(o.json) || '{}') || {}, out = {}, ch = false;
+            Object.keys(sh).forEach(function (k) { out[k] = sh[k]; });
+            Object.keys(loc).forEach(function (k) { if (k === '_seq') return; var L = loc[k], S = sh[k];
+              if (!S) { out[k] = L; ch = true; } else if (L && L.name && L.name !== k && (!S.name || S.name === k)) { out[k] = L; ch = true; } });
+            out._seq = Math.max(+loc._seq || 0, +sh._seq || 0);
+            var js = JSON.stringify(out); if (js !== g.call(localStorage, o.key)) { s.call(localStorage, o.key, js); n++; }
+            if (ch || js !== String(o.json)) pendingPush = true;
+          } catch (e) { console.warn('merge ' + o.key, e); }
+          return; }
         if (RO[o.key]) { if (g.call(localStorage, o.key) !== String(o.json)) { s.call(localStorage, o.key, String(o.json)); n++; } return; }   // Dec 9 2026: script-written keys = Sheet always wins
         var mine = g.call(localStorage, STAMP + o.key) || '';
         if (String(o.updated_at || '') > mine && g.call(localStorage, o.key) !== String(o.json)) {
