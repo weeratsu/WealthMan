@@ -175,6 +175,8 @@ DL.register('holdings', function (payload) {
         D.forEach(d => { const n = d.net != null && d.net !== '' ? +d.net : ((+d.gross || +d.gross_usd || 0) - (+d.wht || +d.wht_usd || 0)); const v = (d.ccy || 'USD') === 'THB' ? n : (DL.usdToThb(n, d.pay_date) || 0); tot += v; if (String(d.pay_date).slice(0, 4) === yNow) ytd += v; });
         window.__hldDivTot = tot;
         return cardN('ปันผลรับ (สุทธิ)', money(tot, 0), 'THB', 'var(--success)', `<div class="kpi-note" style="font-size:11px;color:var(--muted);margin-top:2px;">ปี ${yNow}: ${money(ytd, 0)} ฿ · ${D.length} ครั้ง · ตามตัวกรอง</div>`); })() +
+      (() => { const b = rows.reduce((s, r) => s + (r.buy_thb || 0), 0), sl = rows.reduce((s, r) => s + (r.sell_thb || 0), 0);
+        return cardN('ซื้อ / ขาย ทั้งหมด', money(b, 0) + ' <span class="unit">/</span> ' + money(sl, 0), 'THB', '', `<div class="kpi-note" style="font-size:11px;color:var(--muted);margin-top:2px;">ซื้อสะสม · ขายสะสม (รวมตัวที่ปิดแล้ว · ตามตัวกรอง)</div>`); })() +
       card('ใส่ราคาแล้ว', priced + '/' + held.length, 'ตัว') +
       cardN('กำไร/ขาดทุน (ที่มีราคา)', plStr, '', plColor(haveUsd ? plUsd : plThb), fxNote) +
       cardN('กำไร/ขาดทุน รวมเป็นบาท', allThbVal, 'THB', plColor(plAllThb), fxNote) +

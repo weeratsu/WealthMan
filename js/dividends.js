@@ -171,7 +171,7 @@ DL.register('dividends', function (payload) {
       kpiEl.parentNode.insertBefore(card, kpiEl.nextSibling);
     }
     const fcl = clsEl ? clsEl.value : '', ft = typeEl ? typeEl.value : '', fs = secEl.value;
-    const src = current();   // same filters as the table (search, class, type, security, currency, year)
+    const src = anaFilter(current());   // same filters as the table + Dec 11 hide-closed option
     const M = {};  // year -> [12]
     src.forEach(r => { const y = (r.pay_date || '').slice(0, 4), m = +(r.pay_date || '').slice(5, 7) - 1; if (!y || m < 0) return;
       (M[y] = M[y] || Array(12).fill(0))[m] += (r.ccy === 'THB' ? r.net : (toThb(r.net, r) || 0)); });
@@ -236,6 +236,65 @@ DL.register('dividends', function (payload) {
       localStorage.setItem(K, JSON.stringify(L)); DL.toast('บันทึก ' + d.security + ' ' + dmy(d.pay_date) + ' แล้ว'); keepScroll(() => { DL.refreshAll ? DL.refreshAll() : render(); }); });
     box.querySelectorAll('[data-no]').forEach(b => b.onclick = () => { const d = P[+b.dataset.no]; X.push(d.security + '|' + d.pay_date); localStorage.setItem('wm_div_auto_dismiss', JSON.stringify(X)); keepScroll(renderPending); });
   }
+  // Dec 11 2026: dividend analysis (moved from Dashboard/Analysis) — follows table filters + chart year ticks
+  function renderAnalysis(list) {
+    let box = document.getElementById('divAna');
+    const ch = document.getElementById('divChartCard');
+    if (!box) { box = document.createElement('div'); box.id = 'divAna'; (ch || kpiEl).parentNode.insertBefore(box, (ch || kpiEl).nextSibling); }
+    const C = DL.C, priv = DL.isPrivate(), nT = r => r.ccy === 'THB' ? (+r.net || 0) : (toThb(r.net, r) || 0);
+    const bySec = {}, byYear = {}, byMon = Array(12).fill(0), yrs = new Set();
+    list.forEach(r => { const v = nT(r), y = String(r.pay_date || '').slice(0, 4), m = +String(r.pay_date || '').slice(5, 7) - 1; if (!y) return;
+      const s = bySec[r.security] || (bySec[r.security] = { s: r.security, v: 0, n: 0, last: '', ccy: r.ccy }); s.v += v; s.n++; if (r.pay_date > s.last) s.last = r.pay_date;
+      byYear[y] = (byYear[y] || 0) + v; if (m >= 0) byMon[m] += v; yrs.add(y); });
+    // cost basis (THB) for yield on cost, from Holdings-like aggregation
+    const inv = {}; DL.allTrades().forEach(t => { const v = (+t.total_thb) || (DL.usdToThb(+t.total_usd || 0, t.iso_date) || 0);
+      if (DL.isBuy(t)) inv[t.security] = (inv[t.security] || 0) + v; });   // Dec 11 2026: yield on cost = dividends ÷ TOTAL BOUGHT (buy − sell broke for closed/partly-sold funds)
+    const S = Object.values(bySec).map(o => Object.assign(o, { cost: Math.max(inv[o.s] || 0, 0), yoc: inv[o.s] > 0 ? o.v / inv[o.s] * 100 : null, avg: o.v / Math.max(1, new Set(list.filter(r => r.security === o.s).map(r => String(r.pay_date).slice(0, 4))).size) })).sort((a, b) => b.v - a.v);
+    const tot = S.reduce((a, o) => a + o.v, 0), Y = Object.keys(byYear).sort(), nY = Math.max(1, Y.length);
+    const yoy = Y.length > 1 ? (byYear[Y[Y.length - 1]] / (byYear[Y[Y.length - 2]] || 1) - 1) * 100 : null;
+    const best = S.filter(o => o.yoc != null).sort((a, b) => b.yoc - a.yoc)[0], top = S[0];
+    const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], bm = byMon.indexOf(Math.max(...byMon));
+    const kp = (l, v, n, col) => `<div class="kpi"><div class="label">${l}</div><div class="value"${col ? ` style="color:${col}"` : ''}>${v}</div>${n ? `<div class="kpi-note" style="font-size:11px;color:var(--muted)">${n}</div>` : ''}</div>`;
+    box.innerHTML = `<div class="card" style="margin-top:12px"><h2 style="margin:0 0 8px">📊 วิเคราะห์ปันผล <span class="hint" style="font-weight:400">ตามตัวกรองด้านล่าง · THB สุทธิ (USD แปลงตามวันจ่าย)</span></h2>
+      <div class="kpis">${kp('เฉลี่ย/ปี', money(tot / nY, 0) + ' <span class="unit">THB</span>', nY + ' ปี · ≈ ' + money(tot / nY / 12, 0) + ' ฿/เดือน')}${kp('โตจากปีก่อน', yoy == null ? '—' : (yoy >= 0 ? '+' : '') + fmt(yoy, 1) + '%', Y.length > 1 ? Y[Y.length - 2] + ' → ' + Y[Y.length - 1] : '', yoy == null ? '' : yoy >= 0 ? 'var(--success)' : 'var(--error,#d33)')}${kp('จ่ายมากสุด', top ? top.s : '—', top ? money(top.v, 0) + ' ฿ · ' + fmt(top.v / tot * 100, 1) + '%' : '')}${kp('Yield on cost ดีสุด', best ? best.s : '—', best ? fmt(best.yoc, 2) + '% ของเงินลงทุน' : '')}${kp('เดือนที่ได้มากสุด', tot ? mon[bm] : '—', tot ? '≈ ' + money(byMon[bm] / nY, 0) + ' ฿/ปี' : '')}</div>
+      <div class="grid2" style="margin-top:10px"><div><h3 style="font-size:14px;margin:0 0 4px">สัดส่วนตามหลักทรัพย์</h3><div id="divPie" style="height:300px"></div></div>
+        <div><h3 style="font-size:14px;margin:0 0 4px">Yield on cost ต่อตัว (%)</h3><div id="divYoc" style="height:300px"></div></div></div>
+      <h3 style="font-size:14px;margin:12px 0 4px">ปฏิทินปันผล — เฉลี่ยต่อเดือน (ทุกปีที่เลือก)</h3><div id="divCal" style="height:220px"></div>
+      <h3 style="font-size:14px;margin:12px 0 4px">ตารางต่อหลักทรัพย์</h3><div style="overflow-x:auto;max-height:420px"><table class="rpt"><thead><tr><th style="text-align:left">หลักทรัพย์</th><th>ครั้ง</th><th>รวม (฿)</th><th>%</th><th>เฉลี่ย/ปี (฿)</th><th>ยอดซื้อสะสม (฿)</th><th>Yield on cost</th><th>จ่ายล่าสุด</th></tr></thead><tbody>` +
+      S.map(o => `<tr><td style="text-align:left">${o.s}</td><td>${o.n}</td><td style="font-weight:600">${money(o.v, 0)}</td><td>${tot ? fmt(o.v / tot * 100, 1) : 0}%</td><td>${money(o.avg, 0)}</td><td>${o.cost ? money(o.cost, 0) : '—'}</td><td>${o.yoc == null ? '—' : fmt(o.yoc, 2) + '%'}</td><td>${dmy(o.last)}</td></tr>`).join('') +
+      `<tr style="font-weight:700"><td style="text-align:left">รวม</td><td>${S.reduce((a, o) => a + o.n, 0)}</td><td>${money(tot, 0)}</td><td>100%</td><td>${money(tot / nY, 0)}</td><td></td><td></td><td></td></tr></tbody></table></div>
+      <div class="hint" style="margin-top:6px">Yield on cost = ปันผลรับรวม ÷ ยอดซื้อสะสมทั้งหมด (คิดทั้งตัวที่ถืออยู่และขายแล้ว)</div></div>`;
+    const base = { chart: { backgroundColor: 'transparent', style: { fontFamily: C('--font') } }, title: { text: null }, credits: { enabled: false } };
+    const top10 = S.slice(0, 10), rest = S.slice(10).reduce((a, o) => a + o.v, 0);
+    Highcharts.chart('divPie', Object.assign({}, base, { chart: Object.assign({}, base.chart, { type: 'pie' }), tooltip: { enabled: !priv, pointFormat: '<b>{point.y:,.0f} ฿</b> ({point.percentage:.1f}%)' },
+      plotOptions: { pie: { innerSize: '55%', dataLabels: { format: '{point.name} {point.percentage:.0f}%', style: { fontSize: '11px', color: C('--text2'), textOutline: 'none' } } } },
+      series: [{ name: 'ปันผล', data: top10.map(o => ({ name: o.s, y: Math.round(o.v) })).concat(rest ? [{ name: 'อื่นๆ', y: Math.round(rest) }] : []) }] }));
+    const yr = S.filter(o => o.yoc != null).sort((a, b) => b.yoc - a.yoc).slice(0, 15);
+    Highcharts.chart('divYoc', Object.assign({}, base, { chart: Object.assign({}, base.chart, { type: 'bar' }), legend: { enabled: false }, xAxis: { categories: yr.map(o => o.s), labels: { style: { fontSize: '11px', color: C('--text2') } } },
+      yAxis: { title: { text: null }, labels: { format: '{value}%', style: { color: C('--text2') } }, gridLineColor: C('--border-light') }, tooltip: { valueDecimals: 2, valueSuffix: '%' },
+      plotOptions: { bar: { borderRadius: 3, color: C('--success') || '#22c55e', dataLabels: { enabled: true, format: '{y:.1f}%', style: { fontSize: '10px', textOutline: 'none' } } } }, series: [{ name: 'Yield on cost', data: yr.map(o => +o.yoc.toFixed(2)) }] }));
+    Highcharts.chart('divCal', Object.assign({}, base, { chart: Object.assign({}, base.chart, { type: 'column' }), legend: { enabled: false }, xAxis: { categories: mon, labels: { style: { color: C('--text2') } } },
+      yAxis: { title: { text: null }, labels: { enabled: !priv, style: { color: C('--text2') } }, gridLineColor: C('--border-light') }, tooltip: { enabled: !priv, valueDecimals: 0, valueSuffix: ' ฿/ปี' },
+      plotOptions: { column: { borderRadius: 3, color: C('--primary'), dataLabels: { enabled: !priv, format: '{y:,.0f}', style: { fontSize: '10px', textOutline: 'none' } } } }, series: [{ name: 'เฉลี่ย', data: byMon.map(v => Math.round(v / nY)) }] }));
+  }
+  // Dec 11 2026: sub-tabs (รายการ / วิเคราะห์) + "show closed funds" option for all analysis
+  const DTAB = 'wm_div_tab', DCL = 'wm_div_show_closed';
+  const showClosed = () => localStorage.getItem(DCL) !== '0';
+  function anaFilter(list) { if (showClosed()) return list; const u = {};
+    DL.allTrades().forEach(t => { const n = +t.units || 0; if (DL.isBuy(t)) u[t.security] = (u[t.security] || 0) + n; else if (DL.isSell(t)) u[t.security] = (u[t.security] || 0) - n; });
+    return list.filter(r => (u[r.security] || 0) > 1e-6); }
+  function applyTab() {
+    const tab = localStorage.getItem(DTAB) || 'list';
+    let bar = document.getElementById('divTabs');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'divTabs'; bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 12px'; kpiEl.parentNode.insertBefore(bar, kpiEl); }
+    const pill = (k, l) => `<button data-dt="${k}" style="height:32px;padding:0 14px;border-radius:16px;font-size:13px;cursor:pointer;border:1px solid var(--primary);${tab === k ? 'background:var(--primary);color:#fff' : 'background:transparent;color:var(--primary)'}">${l}</button>`;
+    bar.innerHTML = pill('list', '📋 รายการ') + pill('ana', '📊 วิเคราะห์') + (tab === 'ana' ? `<label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;margin-left:10px;cursor:pointer"><input type="checkbox" id="divShowClosed" style="width:auto;margin:0"${showClosed() ? ' checked' : ''}> แสดงกองที่ปิดแล้ว</label>` : '');
+    bar.querySelectorAll('[data-dt]').forEach(b => b.onclick = () => { localStorage.setItem(DTAB, b.dataset.dt); render(); });
+    const sc = document.getElementById('divShowClosed'); if (sc) sc.onchange = () => { localStorage.setItem(DCL, sc.checked ? '1' : '0'); render(); };
+    const tableCard = body && body.closest('.card'), show = (el, on) => { if (el) el.style.display = on ? '' : 'none'; };
+    show(tableCard, tab === 'list'); show(document.getElementById('divPending'), tab === 'list');
+    show(document.getElementById('divChartCard'), tab === 'ana'); show(document.getElementById('divAna'), tab === 'ana');
+  }
   function render() {
     renderPending();
     const list = current();
@@ -243,6 +302,8 @@ DL.register('dividends', function (payload) {
     let _sy; try { _sy = JSON.parse(localStorage.getItem(DCK) || 'null'); } catch (e) {}
     const _kl = Array.isArray(_sy) ? list.filter(r => _sy.includes(String(r.pay_date || '').slice(0, 4))) : list;
     kpis(_kl);
+    try { renderAnalysis(anaFilter(_kl)); } catch (e) { console.warn('div analysis', e); }
+    try { applyTab(); } catch (e) { console.warn('div tabs', e); }
     const _kn = document.getElementById('divKpiNote'); if (_kn) _kn.remove();
     if (Array.isArray(_sy)) { const n = document.createElement('div'); n.id = 'divKpiNote'; n.style.cssText = 'font-size:11px;color:var(--muted);margin:-4px 0 8px'; n.textContent = 'การ์ดคำนวณตามปีที่เลือกในกราฟ: ' + (_sy.length ? _sy.slice().sort().join(', ') : '— ไม่ได้เลือกปี'); kpiEl.after(n); }
     countEl.textContent = `${list.length} รายการ`;
