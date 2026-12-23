@@ -704,6 +704,15 @@
         </ol>
         <div class="note">ราคาต่อหน่วยใช้สกุลเงินของหลักทรัพย์ (หุ้นต่างประเทศ = USD) · ราคาปัจจุบันเปลี่ยนทุกวัน อัปเดตเมื่อไหร่ก็กรอก/Import ใหม่ทับได้</div>
         <div class="hint" style="margin-top:8px;">แคปราคาจาก Watchlist ในแอป Dime มาแล้วให้ผู้ช่วย AI อ่านให้ก็ได้ (ครั้งเดียวตั้งต้น) จากนั้นกรอก/Import เองต่อ</div>
+        <p style="margin-top:12px;"><b>🇹🇭 ราคากองทุนรวมไทย — ดึงอัตโนมัติ</b></p>
+        <ul>
+          <li><b>ที่มา:</b> SEC Open API (ก.ล.ต.) — Apps Script <code>fetchNav</code> ในโปรเจกต์ <b>WealthMan API</b> รันทุกวัน 09:00 → เขียน NAV ล่าสุดลง Sheet → เปิด WealthMan แล้ว Holdings อัปเดตราคาเอง</li>
+          <li><b>NAV ช้ากว่าจริง 1–3 วันทำการ</b> (บลจ. ส่งข้อมูลให้ ก.ล.ต. ช้า) · ราคาที่กรอกเองซึ่งวันที่ใหม่กว่าจะไม่ถูกทับ</li>
+          <li><b>ไม่รวม:</b> หุ้นต่างประเทศ · หุ้นไทย · VAYU1 (กองปิดใน SET ใช้ราคาตลาด) · ทอง · crypto → ยังกรอกเอง / Import Price Template</li>
+          <li><b>กองที่หาไม่เจอ:</b> ดูที่ Settings → 📡 แหล่งข้อมูล &amp; ราคา หรือบรรทัด <code>NOT found</code> ใน Apps Script → Executions</li>
+          <li><b>กองเปลี่ยนชื่อ:</b> Settings → 🗂️ ข้อมูลหลัก → 🔀 รวม/เปลี่ยนชื่อหลักทรัพย์ (ไม่ต้องแก้โค้ด .gs)</li>
+          <li><b>Key:</b> Script property <code>SEC_KEY</code> (Primary key จาก secopendata.sec.or.th → โปรไฟล์ → Subscriptions)</li>
+        </ul>
       </div>
 
       <div class="card" id="h-analysis">

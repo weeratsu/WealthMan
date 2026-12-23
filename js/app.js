@@ -48,7 +48,9 @@ window.DL = (function () {
   function loadClasses() {
     let user = {};
     try { user = JSON.parse(localStorage.getItem(CLASS_KEY) || '{}') || {}; } catch (e) {}
-    return Object.assign({}, DEFAULT_CLASSES, user);
+    const out = Object.assign({}, DEFAULT_CLASSES, user); delete out._seq;   // Dec 23 2026: '_seq' was added by sync's id-merge, not a class
+    Object.keys(out).forEach(k => { if (!out[k] || typeof out[k] !== 'object') delete out[k]; });
+    return out;
   }
   function saveClasses(m) { try { localStorage.setItem(CLASS_KEY, JSON.stringify(m || {})); } catch (e) {} }
   function resetClasses() { try { localStorage.removeItem(CLASS_KEY); } catch (e) {} }

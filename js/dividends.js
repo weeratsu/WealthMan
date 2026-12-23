@@ -290,6 +290,13 @@ DL.register('dividends', function (payload) {
     const pill = (k, l) => `<button data-dt="${k}" style="height:32px;padding:0 14px;border-radius:16px;font-size:13px;cursor:pointer;border:1px solid var(--primary);${tab === k ? 'background:var(--primary);color:#fff' : 'background:transparent;color:var(--primary)'}">${l}</button>`;
     bar.innerHTML = pill('list', '📋 รายการ') + pill('ana', '📊 วิเคราะห์') + (tab === 'ana' ? `<label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;margin-left:10px;cursor:pointer"><input type="checkbox" id="divShowClosed" style="width:auto;margin:0"${showClosed() ? ' checked' : ''}> แสดงกองที่ปิดแล้ว</label>` : '');
     bar.querySelectorAll('[data-dt]').forEach(b => b.onclick = () => { localStorage.setItem(DTAB, b.dataset.dt); render(); });
+    if (tab === 'ana' && clsEl) {   // Dec 23 2026: class pills in analysis tab (table filters live in the hidden list tab)
+      const cur = clsEl.value, opts = [...clsEl.options].map(o => [o.value, o.value ? o.textContent : 'ทุกประเภท']);
+      const w = document.createElement('span'); w.style.cssText = 'display:inline-flex;flex-wrap:wrap;gap:4px;margin-left:10px;align-items:center';
+      w.innerHTML = '<span class="hint" style="margin:0 4px 0 0">ชนิด:</span>' + opts.map(([v, l]) => `<button data-dc="${v}" style="height:28px;padding:0 10px;border-radius:14px;font-size:12px;cursor:pointer;border:1px solid var(--border);${cur === v ? 'background:var(--primary);color:#fff;border-color:var(--primary)' : 'background:var(--surface);color:var(--text2)'}">${l}</button>`).join('');
+      bar.appendChild(w);
+      w.querySelectorAll('[data-dc]').forEach(b => b.onclick = () => { clsEl.value = b.dataset.dc; clsEl.dispatchEvent(new Event('change', { bubbles: true })); render(); });
+    }
     const sc = document.getElementById('divShowClosed'); if (sc) sc.onchange = () => { localStorage.setItem(DCL, sc.checked ? '1' : '0'); render(); };
     const tableCard = body && body.closest('.card'), show = (el, on) => { if (el) el.style.display = on ? '' : 'none'; };
     show(tableCard, tab === 'list'); show(document.getElementById('divPending'), tab === 'list');

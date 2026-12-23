@@ -158,7 +158,7 @@
             Object.keys(sh).forEach(function (k) { out[k] = sh[k]; });
             Object.keys(loc).forEach(function (k) { if (k === '_seq') return; var L = loc[k], S = sh[k];
               if (!S) { out[k] = L; ch = true; } else if (L && L.name && L.name !== k && (!S.name || S.name === k)) { out[k] = L; ch = true; } });
-            out._seq = Math.max(+loc._seq || 0, +sh._seq || 0);
+            if (loc._seq != null || sh._seq != null) out._seq = Math.max(+loc._seq || 0, +sh._seq || 0); else delete out._seq;
             var js = JSON.stringify(out); if (js !== g.call(localStorage, o.key)) { s.call(localStorage, o.key, js); n++; }
             if (ch || js !== String(o.json)) pendingPush = true;
           } catch (e) { console.warn('merge ' + o.key, e); }

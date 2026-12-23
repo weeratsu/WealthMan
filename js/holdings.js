@@ -56,8 +56,8 @@ DL.register('holdings', function (payload) {
       // Invested (THB): ถ้ารายการไม่มี total_thb (เช่น USD อย่าง GLDOZUSD) ให้แปลงจาก total_usd ด้วยเรทวันทำรายการ
       const thbVal = (t.total_thb != null && t.total_thb !== '') ? t.total_thb
                      : (t.total_usd != null ? (DL.usdToThb(t.total_usd, t.iso_date) || 0) : 0);
-      if (BUY[t.type]) { a.units += u; a.buys++; a.inv_thb += (thbVal || 0); a.inv_usd += (t.total_usd || 0); a.buy_thb += (thbVal || 0); a.buy_units += u; }
-      else if (SELL[t.type]) { const _r = a.units > 1e-9 ? Math.min(1, u / a.units) : 1; a.inv_thb -= a.inv_thb * _r; a.inv_usd -= a.inv_usd * _r; a.units -= u; a.sells++; a.sell_thb += (thbVal || 0); a.sell_units += u; }
+      if (BUY[t.type]) { a.units += u; a.buys++; a.inv_thb += (thbVal || 0); a.inv_usd += (t.total_usd || 0); a.buy_thb += (thbVal || 0); a.buy_usd = (a.buy_usd || 0) + (+t.total_usd || 0); a.buy_units += u; }
+      else if (SELL[t.type]) { const _r = a.units > 1e-9 ? Math.min(1, u / a.units) : 1; a.inv_thb -= a.inv_thb * _r; a.inv_usd -= a.inv_usd * _r; a.units -= u; a.sells++; a.sell_thb += (thbVal || 0); a.sell_usd = (a.sell_usd || 0) + (+t.total_usd || 0); a.sell_units += u; }
       a.fees_thb += (t.fee_thb || 0);
       a.n++;
       const d = t.iso_date || '';
@@ -182,6 +182,47 @@ DL.register('holdings', function (payload) {
       cardN('กำไร/ขาดทุน รวมเป็นบาท', allThbVal, 'THB', plColor(plAllThb), fxNote) +
       (() => { const dv = window.__hldDivTot || 0, tr = plAllThb + dv, pct = totTHB ? tr / totTHB * 100 : 0;
         return cardN('Total Return (รวมปันผล)', priv ? '•••••' : (tr >= 0 ? '+' : '') + fmt(tr, 0), 'THB', plColor(tr), `<div class="kpi-note" style="font-size:11px;color:var(--muted);margin-top:2px;">${priv ? '' : (pct >= 0 ? '+' : '') + fmt(pct, 1) + '% · '}กำไร/ขาดทุน + ปันผลสุทธิ</div>`); })();
+    // Dec 23 2026: summary TABLE (THB · USD · รวม ฿) + Total Return card — replaces KPI cards (user-approved mockup)
+    (function summaryTable() {
+      const TH = rows.filter(r => r.ccy !== 'USD'), US = rows.filter(r => r.ccy === 'USD'), H = a => a.filter(r => r.held);
+      const sm = (a, f) => a.reduce((s, r) => s + (+f(r) || 0), 0);
+      const S = new Set(rows.map(r => r.sym)); let imp = [], del = []; try { imp = JSON.parse(localStorage.getItem('dimelog_dividends_import') || '[]') || []; del = JSON.parse(localStorage.getItem('dimelog_dividends_deleted') || '[]') || []; } catch (e) {}
+      let dT = 0, dU = 0, dUT = 0;
+      (((window.INV_DIVIDENDS || {}).dividends) || []).concat(imp).filter(d => S.has(d.security) && !(Array.isArray(del) && del.includes(d.security + '|' + String(d.pay_date).slice(0, 10)))).forEach(d => {
+        const n = d.net != null && d.net !== '' ? +d.net : ((+d.gross || +d.gross_usd || 0) - (+d.wht || +d.wht_usd || 0));
+        if ((d.ccy || 'USD') === 'THB') dT += n; else { dU += n; dUT += DL.usdToThb(n, d.pay_date) || 0; } });
+      const t = { buy: sm(TH, r => r.buy_thb), sell: sm(TH, r => r.sell_thb), net: sm(H(TH), r => r.inv_thb), mkt: sm(H(TH).filter(r => r.mkt_native != null), r => r.mkt_native), pl: haveThb ? plThb : 0, div: dT };
+      const u = { buy: sm(US, r => r.buy_usd), sell: sm(US, r => r.sell_usd), net: sm(H(US), r => r.inv_usd), mkt: sm(H(US).filter(r => r.mkt_native != null), r => r.mkt_native), pl: haveUsd ? plUsd : 0, div: dU,
+        buyT: sm(US, r => r.buy_thb), sellT: sm(US, r => r.sell_thb), netT: sm(H(US), r => r.inv_thb), mktT: mvUsdThb || 0, plT: plUsdInThb || 0, fxT: haveUsd ? fxGain : 0, divT: dUT };
+      const showT = TH.length > 0, showU = US.length > 0;
+      const sg = (v, d) => (v > 0 ? '+' : '') + money(v, d == null ? 0 : d), cl = v => v > 0 ? 'g' : v < 0 ? 'r' : '';
+      const sub = v => `<div class="hs-s">≈฿${money(v, 0)}</div>`;
+      const row = (l, tv, uv, utv, allv, signed) => `<tr><td>${l}</td>${showT ? `<td class="n ${signed ? cl(tv) : ''}">${tv == null ? '<span class="hs-s">—</span>' : signed ? sg(tv) : money(tv, 0)}</td>` : ''}${showU ? `<td class="n ${signed ? cl(utv) : ''}">${uv == null ? (utv == null ? '<span class="hs-s">—</span>' : '≈฿' + (signed ? sg(utv) : money(utv, 0))) : (signed ? sg(uv, 2) : money(uv, 2)) + sub(utv)}</td>` : ''}<td class="n all ${signed ? cl(allv) : ''}">${signed ? sg(allv) : money(allv, 0)}</td></tr>`;
+      const totT = t.pl + t.div, totUT = u.plT + u.fxT + u.divT, tot = totT + totUT, netAll = t.net + u.netT, mktAll = t.mkt + u.mktT;
+      const parts = [['ราคา', t.pl + u.plT, 'var(--primary)'], ['ค่าเงิน', u.fxT, 'var(--info,#3b82f6)'], ['ปันผล', t.div + u.divT, 'var(--success)']].filter(p => p[1]);
+      const ab = parts.reduce((s, p) => s + Math.abs(p[1]), 0) || 1;
+      kpiEl.style.display = 'block';
+      kpiEl.innerHTML = `<style>.hs-wrap{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:12px}.hs-box{background:var(--surface);border:1px solid var(--border-light,var(--border));border-radius:12px;padding:12px 14px;min-width:0;overflow-x:auto}
+        .hs-t{width:100%;border-collapse:collapse;font-size:13px}.hs-t th{font-weight:500;color:var(--muted);font-size:12px;text-align:right;padding:5px 8px;border-bottom:1px solid var(--border)}.hs-t th:first-child,.hs-t td:first-child{text-align:left}
+        .hs-t td{padding:6px 8px;border-bottom:1px solid var(--border-light,var(--border));white-space:nowrap}.hs-t td.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}.hs-t .all{background:var(--bg,transparent)}
+        .hs-t tr.tt td{font-weight:700;border-top:1px solid var(--border);border-bottom:0}.hs-s{color:var(--muted);font-size:11px;font-weight:400}.hs-t .g,.hs-big.g{color:var(--success)}.hs-t .r,.hs-big.r{color:var(--error,#d33)}
+        .hs-big{font-size:26px;font-weight:700;font-family:var(--mono)}.hs-bar{display:flex;height:8px;border-radius:4px;overflow:hidden;margin:8px 0 6px;background:var(--border-light,#eee)}.hs-bar i{display:block;height:100%}
+        @media(max-width:900px){.hs-wrap{grid-template-columns:1fr}}</style>
+      <div class="hs-wrap"><div class="hs-box"><table class="hs-t"><tr><th></th>${showT ? '<th>🇹🇭 THB</th>' : ''}${showU ? '<th>🇺🇸 USD</th>' : ''}<th class="all">รวม (฿)</th></tr>
+        ${row('ซื้อสะสม', t.buy, u.buy, u.buyT, t.buy + u.buyT)}
+        ${row('ขายสะสม', t.sell, u.sell, u.sellT, t.sell + u.sellT)}
+        ${row(`เงินลงทุนสุทธิ <span class="hs-s">(${held.length} ตัวที่ถืออยู่)</span>`, t.net, u.net, u.netT, netAll)}
+        ${row(`มูลค่าตลาด <span class="hs-s">(ราคาครบ ${priced}/${held.length})</span>`, t.mkt, u.mkt, u.mktT, mktAll)}
+        ${row('กำไร/ขาดทุน (ราคา) <div class="hs-s">ราคาหุ้นขึ้น/ลง เทียบราคาซื้อ (USD แปลงเรทวันนี้)</div>', t.pl, u.pl, u.plT, t.pl + u.plT, true)}
+        ${showU ? row('กำไร/ขาดทุน (ค่าเงิน) <div class="hs-s">บาทอ่อน = ได้ · เรทวันนี้ vs เรทตอนซื้อ</div>', null, null, u.fxT, u.fxT, true) : ''}
+        ${row('ปันผลรับสุทธิ', t.div, u.div, u.divT, t.div + u.divT, true)}
+        <tr class="tt"><td>Total Return</td>${showT ? `<td class="n ${cl(totT)}">${sg(totT)}</td>` : ''}${showU ? `<td class="n ${cl(totUT)}">≈฿${sg(totUT)}</td>` : ''}<td class="n all ${cl(tot)}">${sg(tot)}</td></tr></table>
+        <div class="hs-s" style="margin-top:6px">💡 หุ้น US: ถ้าขายวันนี้แล้วแลกเป็นบาท กำไรจริง = ราคา + ค่าเงิน (เช่น หุ้นลง −4,941 แต่บาทอ่อน +4,691 → รวม ≈ −250) · ตามตัวกรอง · USD แปลงบาท: ต้นทุน = เรทวันซื้อ, มูลค่า = เรทล่าสุด${fxUsed ? ' (≈ ' + fmt(fxUsed, 2) + ' ฿/USD)' : ''}</div></div>
+      <div class="hs-box"><div class="hs-s">ผลตอบแทนรวม</div><div class="hs-big ${cl(tot)}">${sg(tot)} ฿</div><div class="hs-s">${netAll && !priv ? (tot >= 0 ? '+' : '') + fmt(tot / netAll * 100, 1) + '% ของเงินลงทุนสุทธิ' : ''}</div>
+        <div class="hs-bar">${parts.map(p => `<i style="width:${Math.abs(p[1]) / ab * 100}%;background:${p[2]}"></i>`).join('')}</div>
+        <table class="hs-t">${parts.map(p => `<tr><td><span style="color:${p[2]}">■</span> ${p[0]}</td><td class="n ${cl(p[1])}">${sg(p[1])}</td></tr>`).join('')}</table>
+        ${showT && showU && mktAll ? `<div class="hs-s" style="margin-top:8px">🇹🇭 ${fmt(t.mkt / mktAll * 100, 0)}% · 🇺🇸 ${fmt(u.mktT / mktAll * 100, 0)}% ของมูลค่าตลาด</div>` : ''}</div></div>`;
+    })();
   }
 
   function current() {

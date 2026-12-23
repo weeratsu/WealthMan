@@ -9,7 +9,7 @@
   --error:#ef4444; --warning:#f59e0b; --warning-bg:rgba(245,158,11,0.1); --warning-text:#92400e;
   --info:#3b82f6; --info-bg:rgba(59,130,246,0.1);
   --font:'Noto Sans Thai','Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
-  --mono:'SF Mono','Monaco','Menlo','Consolas',monospace;
+  --mono:'Inter','Noto Sans Thai',-apple-system,'Segoe UI',sans-serif;   /* Dec 23 2026: numbers use app font (was SF Mono) — tabular-nums keeps columns aligned */
   --radius:10px; --radius-sm:6px; --radius-pill:100px; --shadow:0 1px 2px rgba(0,0,0,0.05);
   --sb-w:208px;
 }
@@ -333,3 +333,6 @@ button[data-tedit]:hover,button[data-tdel]:hover,button[data-edit]:hover,button[
 #panel-dashboard .kpi .kpi-note{font-size:10px;margin-top:2px;}
 
 .filters .combo-in{width:auto;min-width:150px;height:36px;box-sizing:border-box;padding:4px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font-family:var(--font);font-size:13px;}
+
+/* Dec 23 2026: equal-width digits everywhere numbers use --mono font */
+body, table, .kpi .value, td, input { font-variant-numeric: tabular-nums; }
